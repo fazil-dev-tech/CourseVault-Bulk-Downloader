@@ -601,7 +601,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       : `${it.order || idx + 1}. ${rawTitle}`;
 
     const hasPlayableSource = it.sources && it.sources.length > 0 && it.sources[0]?.url;
-    const quality = hasPlayableSource ? ((it.sources[0]?.qualityLabel) || 'HD') : 'Play to load';
+    const quality = hasPlayableSource ? ((it.sources[0]?.qualityLabel) || 'HD') : 'Auto HD';
+    const qualityTooltip = hasPlayableSource ? 'Stream captured and ready for immediate download' : 'Auto-plays and downloads when selected in bulk';
     const duration = it.expectedDurationSec ? formatSec(it.expectedDurationSec) : '';
     const isVerified = it.status === QueueItemStatus.VERIFIED;
     const isDownloading = it.status === QueueItemStatus.DOWNLOADING;
@@ -611,7 +612,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     infoDiv.innerHTML = `
       <span class="video-item-title" title="${escapeHtml(displayTitle)}">${escapeHtml(displayTitle)}</span>
       <div class="video-item-meta">
-        <span class="quality-pill ${hasPlayableSource ? '' : 'quality-pending'}">${quality}</span>
+        <span class="quality-pill ${hasPlayableSource ? '' : 'quality-pending'}" title="${qualityTooltip}">${quality}</span>
         ${duration ? `<span>⏱ ${duration}</span>` : ''}
         <span id="row-badge-${rowId}">
           ${isVerified ? `<span class="badge-verified">✔ Saved</span>` : ''}

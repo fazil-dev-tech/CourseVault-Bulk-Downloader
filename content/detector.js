@@ -1061,37 +1061,72 @@
     }
 
     // Helper to find leaf row element rather than an outer wrapper container
-    function findBestRowForOrder(targetOrder, targetTitle) {
+    function findBestRowForOrder(targetOrder, targetTitle, targetPageUrl) {
+      // 1. Direct tagged attribute check
       const tagged = Array.from(document.querySelectorAll(`[data-cv-order="${targetOrder}"]`));
       if (tagged.length > 0) {
         tagged.sort((a, b) => (a.childElementCount || 0) - (b.childElementCount || 0));
         return tagged[0];
       }
 
-      const candidates = Array.from(document.querySelectorAll(
-        'a, button, [role="button"], [role="listitem"], li, tr, [class*="lesson" i], [class*="lecture" i], [class*="item" i], [class*="row" i]'
-      ));
+      // 2. Direct page URL match on anchors if lecture URL is known
+      if (targetPageUrl && targetPageUrl.startsWith('http') && targetPageUrl !== window.location.href) {
+        try {
+          const uTarget = new URL(targetPageUrl);
+          const anchor = document.querySelector(`a[href*="${uTarget.pathname}"], a[href="${uTarget.pathname}"]`);
+          if (anchor) return anchor;
+        } catch(e) {}
+      }
+
       const universalRowRegex = /^\s*(?:(?:Lecture|Lesson|Session|Class|Day|Part|Chapter|Module|Item|Video)\s*)?#?\s*0*(\d{1,4})[\s.\-–:–|]+(\S.+)$/i;
 
+      // 3. Search candidate elements across syllabus list
+      const candidates = document.querySelectorAll(
+        'a, button, [role="button"], [role="listitem"], li, tr, [class*="item" i], [class*="lecture" i], [class*="lesson" i], [class*="row" i], div'
+      );
+
+      let bestMatch = null;
+      let bestScore = -1;
+
       for (const el of candidates) {
-        if (el.closest('nav, header, footer, [aria-label*="note" i]')) continue;
-        if (el.querySelector('[class*="lesson" i], [class*="lecture" i], [role="listitem"], li')) continue;
+        if (el.closest('nav, header, footer, [aria-label*="note" i], #coursevault-floating-badge')) continue;
 
         const text = extractCleanRowTitle(el);
-        if (!text) continue;
+        if (!text || text.length < 2) continue;
 
         const match = universalRowRegex.exec(text);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          const name = match[2].trim().toLowerCase();
-          if (num === targetOrder || (targetTitle && (name === targetTitle || name.includes(targetTitle) || targetTitle.includes(name)))) {
-            return el;
+        let isMatch = false;
+
+        if (match && parseInt(match[1], 10) === targetOrder) {
+          isMatch = true;
+        } else if (targetTitle) {
+          const lower = text.toLowerCase();
+          if (lower.includes(targetTitle) || (match && match[2].trim().toLowerCase().includes(targetTitle))) {
+            isMatch = true;
           }
-        } else if (targetTitle && text.toLowerCase().includes(targetTitle)) {
-          return el;
+        } else if (/^\s*0*(\d{1,4})\b/.test(text)) {
+          const numMatch = /^\s*0*(\d{1,4})\b/.exec(text);
+          if (numMatch && parseInt(numMatch[1], 10) === targetOrder) {
+            isMatch = true;
+          }
+        }
+
+        if (isMatch) {
+          let score = 10;
+          if (el.tagName === 'A') score += 50;
+          if (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') score += 40;
+          if (el.tagName === 'LI') score += 30;
+          // Prefer leaf elements (smaller childElementCount)
+          score += Math.max(0, 20 - (el.childElementCount || 0));
+
+          if (score > bestScore) {
+            bestScore = score;
+            bestMatch = el;
+          }
         }
       }
-      return null;
+
+      return bestMatch;
     }
 
     // Continuous deep media player activator
@@ -1176,7 +1211,7 @@
       } catch (e) {}
 
       // Find the specific leaf row
-      const targetRow = findBestRowForOrder(targetOrder, targetTitle);
+      const targetRow = findBestRowForOrder(targetOrder, targetTitle, message.pageUrl);
 
       if (targetRow) {
         // Multi-target clicks across candidate child elements and the row itself
@@ -1185,6 +1220,18 @@
 
         clickables.forEach(c => clickElementThoroughly(c));
         clickElementThoroughly(targetRow);
+
+        // Check if element has an anchor link differing from current URL
+        const anchorEl = targetRow.tagName === 'A' ? targetRow : targetRow.querySelector('a');
+        if (anchorEl && anchorEl.href && anchorEl.href.startsWith('http') && !anchorEl.href.includes('#') && anchorEl.href !== window.location.href) {
+          setTimeout(() => {
+            try {
+              if (window.location.href !== anchorEl.href) {
+                window.location.href = anchorEl.href;
+              }
+            } catch(e) {}
+          }, 500);
+        }
 
         // Immediate play trigger
         triggerAllPlayersPlay();
@@ -1223,6 +1270,15 @@
         }, 400);
 
         return true; // Async response
+      }
+
+      // Fallback 1: If targetPageUrl is available and distinct, navigate tab directly
+      if (message.pageUrl && message.pageUrl.startsWith('http') && !message.pageUrl.includes('#') && message.pageUrl !== window.location.href) {
+        try {
+          window.location.href = message.pageUrl;
+          sendResponse({ success: true, navigated: true });
+          return true;
+        } catch(e) {}
       }
 
       // Fallback: If sequential next lecture button is present on player
