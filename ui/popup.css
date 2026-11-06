@@ -259,6 +259,13 @@ input:checked + .slider:before {
   color: #7dd3fc;
 }
 
+.folder-hint.locked {
+  cursor: not-allowed !important;
+  text-decoration: none !important;
+  color: #94a3b8 !important;
+  user-select: none;
+}
+
 .btn-folder-mini {
   background: #1e293b;
   border: 1px solid #334155;
@@ -276,6 +283,23 @@ input:checked + .slider:before {
   background: #334155;
   border-color: #475569;
   color: #38bdf8;
+}
+
+.btn-folder-mini:disabled,
+.btn-folder-mini.locked {
+  background: rgba(30, 41, 59, 0.5) !important;
+  border-color: rgba(239, 68, 68, 0.4) !important;
+  color: #94a3b8 !important;
+  cursor: not-allowed !important;
+  opacity: 0.65 !important;
+  pointer-events: auto;
+}
+
+.btn-folder-mini:disabled:hover,
+.btn-folder-mini.locked:hover {
+  background: rgba(30, 41, 59, 0.5) !important;
+  border-color: rgba(239, 68, 68, 0.4) !important;
+  color: #94a3b8 !important;
 }
 
 .badge {

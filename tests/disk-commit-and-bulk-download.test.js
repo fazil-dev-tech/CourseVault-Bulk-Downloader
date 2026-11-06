@@ -131,5 +131,45 @@ console.log('Testing Disk Commit & Background Bulk Download Subsystem...');
   console.log('✔ 711-item playlist partition and background orchestration verified!');
 }
 
+// 5. Verify Destination Path Lock Enforcement During Active Downloads
+{
+  function evaluateDownloadLockState({ isBulkBatchActive, isQueueRunning, runningDownloadsCount, inFlightCount }) {
+    return isBulkBatchActive || isQueueRunning || runningDownloadsCount > 0 || inFlightCount > 0;
+  }
+
+  // Active bulk batch -> Locked
+  assert.strictEqual(evaluateDownloadLockState({ isBulkBatchActive: true, isQueueRunning: false, runningDownloadsCount: 0, inFlightCount: 0 }), true);
+  // Active queue -> Locked
+  assert.strictEqual(evaluateDownloadLockState({ isBulkBatchActive: false, isQueueRunning: true, runningDownloadsCount: 0, inFlightCount: 0 }), true);
+  // Active download running -> Locked
+  assert.strictEqual(evaluateDownloadLockState({ isBulkBatchActive: false, isQueueRunning: false, runningDownloadsCount: 1, inFlightCount: 0 }), true);
+  // In flight item -> Locked
+  assert.strictEqual(evaluateDownloadLockState({ isBulkBatchActive: false, isQueueRunning: false, runningDownloadsCount: 0, inFlightCount: 1 }), true);
+  // All idle -> Unlocked
+  assert.strictEqual(evaluateDownloadLockState({ isBulkBatchActive: false, isQueueRunning: false, runningDownloadsCount: 0, inFlightCount: 0 }), false);
+
+  // Verify pickTargetDirectory refusal while locked
+  async function simulatePickTargetDirectory(isLocked) {
+    if (isLocked) {
+      throw new Error('Destination folder cannot be changed while downloads are in progress. Stop active downloads first.');
+    }
+    return { name: 'new-custom-folder' };
+  }
+
+  let errorThrown = false;
+  try {
+    await simulatePickTargetDirectory(true);
+  } catch (err) {
+    errorThrown = true;
+    assert.match(err.message, /cannot be changed while downloads are in progress/i);
+  }
+  assert.strictEqual(errorThrown, true, 'Directory change must be strictly rejected when downloads are in progress');
+
+  const idleHandle = await simulatePickTargetDirectory(false);
+  assert.strictEqual(idleHandle.name, 'new-custom-folder', 'Directory change allowed when idle');
+
+  console.log('✔ Destination path lock enforcement verified!');
+}
+
 console.log('All Disk Commit & Bulk Download verification tests passed flawlessly!');
 

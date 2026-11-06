@@ -52,12 +52,36 @@ function setupUI() {
   chrome.runtime.onMessage.addListener((message) => {
     if (message.type === 'ITEM_PROGRESS_UPDATE') {
       onItemProgressUpdate(message);
+      updateDashboardFolderLock();
     } else if (message.type === 'NETWORK_STATUS') {
       updateNetworkBadge(message.isOnline);
     } else if (message.type === 'REVERIFY_PROGRESS') {
       updateReverifyProgress(message.scanned, message.total, message.currentName);
-    } else if (message.type === 'QUEUE_UPDATED' || message.type === 'ITEMS_ADDED') {
+    } else if (message.type === 'QUEUE_UPDATED' || message.type === 'ITEMS_ADDED' || message.type === 'BULK_BATCH_PROGRESS' || message.type === 'BULK_BATCH_COMPLETED') {
       refreshQueue();
+      updateDashboardFolderLock();
+    }
+  });
+
+  updateDashboardFolderLock();
+}
+
+function updateDashboardFolderLock() {
+  const btnSelect = document.getElementById('btn-select-folder');
+  if (!btnSelect) return;
+  chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
+    if (res && res.isLocked) {
+      btnSelect.disabled = true;
+      btnSelect.style.cursor = 'not-allowed';
+      btnSelect.style.opacity = '0.6';
+      btnSelect.title = '🔒 Destination folder is locked while downloads are active';
+      btnSelect.innerHTML = '🔒 Locked';
+    } else {
+      btnSelect.disabled = false;
+      btnSelect.style.cursor = 'pointer';
+      btnSelect.style.opacity = '1';
+      btnSelect.title = 'Choose destination folder';
+      btnSelect.innerHTML = '📂 Choose Folder';
     }
   });
 }

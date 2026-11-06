@@ -607,15 +607,6 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
     } catch (e) {}
   }
 }
-    try {
-      chrome.runtime.sendMessage({
-        type: 'BULK_BATCH_ERROR',
-        error: err.message,
-        info: { ...currentBulkBatchInfo }
-      });
-    } catch (e) {}
-  }
-}
 
 /**
  * Heartbeat cycle to pump queue
@@ -794,6 +785,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
     }
 
+    case 'CHECK_DOWNLOAD_LOCK': {
+      const isLocked = isBulkBatchActive || isQueueRunning || runningDownloadsCount > 0 || inFlightItemIds.size > 0;
+      sendResponse({
+        isLocked,
+        isBulkBatchActive,
+        isQueueRunning,
+        activeDownloads: runningDownloadsCount,
+        inFlightCount: inFlightItemIds.size
+      });
+      break;
+    }
+
     case 'CLEAR_ALL_MEDIA': {
       tabMediaMap.clear();
       tabTitleMap.clear();
@@ -955,6 +958,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         isQueueRunning,
         isPaused: queueManager.isPaused(),
         activeDownloads: runningDownloadsCount,
+        isBulkBatchActive,
+        isLocked: isBulkBatchActive || isQueueRunning || runningDownloadsCount > 0 || inFlightItemIds.size > 0,
         settings: userSettings
       });
       break;

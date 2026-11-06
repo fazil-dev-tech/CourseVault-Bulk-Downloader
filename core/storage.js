@@ -100,10 +100,37 @@ export async function getDirectoryHandle(key = 'default') {
 }
 
 /**
+ * Checks whether any downloads or bulk batches are actively running
+ * @returns {Promise<boolean>}
+ */
+export async function isDownloadLocked() {
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+    try {
+      const res = await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (response) => {
+          if (chrome.runtime.lastError || !response) {
+            resolve(null);
+          } else {
+            resolve(response);
+          }
+        });
+      });
+      if (res && res.isLocked) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+/**
  * Prompts user to pick a target directory on disk (must be called from UI click gesture)
  * @returns {Promise<FileSystemDirectoryHandle>}
  */
 export async function pickTargetDirectory() {
+  const locked = await isDownloadLocked();
+  if (locked) {
+    throw new Error('Destination folder cannot be changed while downloads are in progress. Stop active downloads first.');
+  }
+
   if (typeof window === 'undefined' || !window.showDirectoryPicker) {
     throw new Error('File System Access API is not supported in this context');
   }

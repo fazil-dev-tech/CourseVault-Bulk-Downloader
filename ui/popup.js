@@ -92,8 +92,66 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   await refreshFolderDisplay();
 
-  // Pick destination folder directly from popup
+  let isBulkBatchRunning = false;
+  let isAnyDownloadActive = false;
+
+  function updateFolderLockUI(isLocked) {
+    if (btnPopupFolder) {
+      btnPopupFolder.disabled = isLocked;
+      if (isLocked) {
+        btnPopupFolder.classList.add('locked');
+      } else {
+        btnPopupFolder.classList.remove('locked');
+      }
+      btnPopupFolder.style.opacity = isLocked ? '0.6' : '1';
+      btnPopupFolder.style.cursor = isLocked ? 'not-allowed' : 'pointer';
+      btnPopupFolder.title = isLocked ? '🔒 Destination path is locked while downloads are active' : 'Select custom folder on disk';
+      btnPopupFolder.innerHTML = isLocked ? '🔒 Locked' : '📁 Change';
+    }
+    if (folderStatusText) {
+      if (isLocked) {
+        folderStatusText.classList.remove('clickable');
+        folderStatusText.classList.add('locked');
+        folderStatusText.style.cursor = 'not-allowed';
+        folderStatusText.title = '🔒 Destination path is locked while downloads are active';
+      } else {
+        folderStatusText.classList.remove('locked');
+        folderStatusText.classList.add('clickable');
+        folderStatusText.style.cursor = 'pointer';
+        folderStatusText.title = 'Click to choose destination folder';
+      }
+    }
+  }
+
+  // Check download lock status immediately on popup open
+  chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
+    if (res && res.isLocked) {
+      if (res.isBulkBatchActive) isBulkBatchRunning = true;
+      if (res.activeDownloads > 0 || res.inFlightCount > 0 || res.isQueueRunning) isAnyDownloadActive = true;
+      updateFolderLockUI(true);
+    }
+  });
+
+  // Pick destination folder directly from popup (strictly locked during downloads)
   async function handlePickFolder() {
+    if (isBulkBatchRunning || isAnyDownloadActive) {
+      alert('Cannot change destination folder while downloads are in progress. Stop active downloads first.');
+      return;
+    }
+    try {
+      const lockStatus = await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
+          if (chrome.runtime.lastError || !res) resolve({ isLocked: false });
+          else resolve(res);
+        });
+      });
+      if (lockStatus && lockStatus.isLocked) {
+        updateFolderLockUI(true);
+        alert('Cannot change destination folder while downloads are in progress. Stop active downloads first.');
+        return;
+      }
+    } catch (e) {}
+
     try {
       const handle = await pickTargetDirectory();
       if (handle) {
@@ -750,6 +808,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.getElementById('active-dl-percent').textContent = '0%';
       document.getElementById('active-dl-bytes').textContent = 'Preparing batch...';
 
+      isAnyDownloadActive = true;
+      updateFolderLockUI(true);
       chrome.runtime.sendMessage({ type: 'ENQUEUE_ITEMS', items: selected, autoStart: true });
     });
   }
@@ -849,12 +909,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('active-dl-percent').textContent = '0%';
     document.getElementById('active-dl-bytes').textContent = 'Initializing stream...';
 
+    isAnyDownloadActive = true;
+    updateFolderLockUI(true);
     chrome.runtime.sendMessage({ type: 'ENQUEUE_ITEMS', items: single, autoStart: true });
   }
 
   // Bulk Download Selected Playlist Videos (Persistent Background Automation)
-  let isBulkBatchRunning = false;
-
   btnDownloadAll.addEventListener('click', async () => {
     if (isBulkBatchRunning) {
       chrome.runtime.sendMessage({ type: 'STOP_BULK_BATCH' });
@@ -862,6 +922,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       const count = selectedPlaylistKeys.size;
       btnDownloadAllText.textContent = count > 0 ? `Bulk Download Selected (${count})` : 'Bulk Download Selected';
       btnDownloadAll.disabled = false;
+      if (!isAnyDownloadActive) {
+        updateFolderLockUI(false);
+      }
       return;
     }
 
@@ -879,6 +942,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const quality = qualitySelect ? qualitySelect.value : 'best';
 
     isBulkBatchRunning = true;
+    updateFolderLockUI(true);
     btnDownloadAllText.textContent = `⏹ Stop Batch (${selectedItems.length} items)`;
     activeDlCard.style.display = 'flex';
     activeDlCard.style.borderColor = '#2563eb';
@@ -948,6 +1012,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.type === 'BULK_BATCH_PROGRESS') {
       isBulkBatchRunning = true;
+      updateFolderLockUI(true);
       const info = msg.info || {};
       const scanned = info.scanned || info.processed || 0;
       const total = info.total || 0;
@@ -971,8 +1036,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       const count = selectedPlaylistKeys.size;
       btnDownloadAllText.textContent = count > 0 ? `Bulk Download Selected (${count})` : 'Bulk Download Selected';
       btnDownloadAll.disabled = false;
+      chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (lockRes) => {
+        if (lockRes && lockRes.isLocked) {
+          isAnyDownloadActive = true;
+          updateFolderLockUI(true);
+        } else {
+          isAnyDownloadActive = false;
+          updateFolderLockUI(false);
+        }
+      });
     } else if (msg.type === 'ITEM_PROGRESS_UPDATE') {
       if (msg.status === 'DOWNLOADING') {
+        isAnyDownloadActive = true;
+        updateFolderLockUI(true);
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#2563eb';
         document.getElementById('active-dl-title').textContent = msg.filename || `Downloading Video...`;
@@ -1034,6 +1110,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         }
       } else if (msg.status === 'VERIFYING') {
+        isAnyDownloadActive = true;
+        updateFolderLockUI(true);
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#eab308';
         document.getElementById('active-dl-title').textContent = `Verifying: ${msg.filename || 'Video'}`;
@@ -1068,6 +1146,19 @@ document.addEventListener('DOMContentLoaded', async () => {
           });
         }
 
+        chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (lockRes) => {
+          if (lockRes && lockRes.isLocked) {
+            isAnyDownloadActive = !lockRes.isBulkBatchActive;
+            isBulkBatchRunning = !!lockRes.isBulkBatchActive;
+            updateFolderLockUI(true);
+          } else {
+            isAnyDownloadActive = false;
+            if (!isBulkBatchRunning) {
+              updateFolderLockUI(false);
+            }
+          }
+        });
+
         // Update item in currentItems
         const matched = currentItems.find(it => it.id === msg.itemId || it.filename === msg.filename);
         if (matched) {
@@ -1077,6 +1168,19 @@ document.addEventListener('DOMContentLoaded', async () => {
           renderVideosList(currentItems);
         }
       } else if (msg.status === 'FAILED' || msg.status === 'NEEDS_ATTENTION') {
+        chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (lockRes) => {
+          if (lockRes && lockRes.isLocked) {
+            isAnyDownloadActive = !lockRes.isBulkBatchActive;
+            isBulkBatchRunning = !!lockRes.isBulkBatchActive;
+            updateFolderLockUI(true);
+          } else {
+            isAnyDownloadActive = false;
+            if (!isBulkBatchRunning) {
+              updateFolderLockUI(false);
+            }
+          }
+        });
+
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#ef4444';
         document.getElementById('active-dl-title').textContent = `⚠ ${msg.status === 'FAILED' ? 'Failed' : 'Needs Attention'}: ${msg.filename || 'Video'}`;
@@ -1098,6 +1202,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   chrome.runtime.sendMessage({ type: 'GET_BULK_BATCH_STATUS' }, (res) => {
     if (res && res.isBulkBatchActive) {
       isBulkBatchRunning = true;
+      updateFolderLockUI(true);
       const info = res.info || {};
       const scanned = info.scanned || info.processed || 0;
       const total = info.total || 0;
