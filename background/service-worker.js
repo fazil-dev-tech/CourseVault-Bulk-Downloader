@@ -572,6 +572,21 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         }, (res) => resolve(res));
       });
 
+      // Cross-frame dispatch to guarantee child iframes receive row playback triggers
+      try {
+        if (chrome.scripting && chrome.scripting.executeScript) {
+          chrome.scripting.executeScript({
+            target: { tabId, allFrames: true },
+            func: (order, title, pageUrl) => {
+              window.dispatchEvent(new CustomEvent('CourseVault:Execute_Play_Row', {
+                detail: { order, title, pageUrl }
+              }));
+            },
+            args: [targetItem.order, targetItem.title, targetItem.pageUrl]
+          }).catch(() => {});
+        }
+      } catch (e) {}
+
       if (playRes && playRes.isNonVideo) {
         currentBulkBatchInfo.skippedNonVideo++;
         currentBulkBatchInfo.scanned++;

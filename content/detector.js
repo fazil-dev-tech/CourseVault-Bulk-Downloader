@@ -62,11 +62,31 @@
     } catch (e) {}
   }
 
-  // 2. Listen to custom events from MAIN world
+  // 2. Listen to custom events from MAIN world and background script
   window.addEventListener('CourseVault:DRM_Detected', (e) => {
     isDrmDetected = true;
     drmDetails = e.detail;
     scheduleScan(200);
+  });
+
+  window.addEventListener('CourseVault:Execute_Play_Row', (e) => {
+    if (e.detail && (e.detail.order !== undefined || e.detail.title)) {
+      try {
+        const order = e.detail.order;
+        const title = e.detail.title;
+        const pageUrl = e.detail.pageUrl;
+        const targetRow = findBestRowForOrder(order, title, pageUrl);
+        if (targetRow) {
+          const parentRow = targetRow.closest('li, tr, [role="listitem"], a, [class*="item" i], [class*="row" i], [class*="lecture" i], [class*="lesson" i]') || targetRow;
+          const clickables = Array.from(parentRow.querySelectorAll('a, button, [role="button"], [class*="title" i], [class*="link" i], [class*="name" i], [class*="play" i], [class*="icon" i], [class*="btn" i]'))
+            .filter(el => !el.matches('svg, path'));
+          clickables.forEach(c => clickElementThoroughly(c));
+          clickElementThoroughly(targetRow);
+          if (parentRow !== targetRow) clickElementThoroughly(parentRow);
+          triggerAllPlayersPlay();
+        }
+      } catch (err) {}
+    }
   });
 
   /**
@@ -1058,9 +1078,29 @@
       try { el.dispatchEvent(new MouseEvent('mouseup', { ...eventOpts, buttons: 0 })); } catch(e) {}
       try { el.dispatchEvent(new MouseEvent('click', { ...eventOpts, buttons: 0, detail: 1 })); } catch(e) {}
       try { if (typeof el.click === 'function') el.click(); } catch(e) {}
+
+      // React 17/18 fiber event invoker fallback
+      triggerReactClick(el);
     }
 
-    // Helper to find leaf row element rather than an outer wrapper container
+    // Direct React internal props invoker (bypasses synthetic event drops)
+    function triggerReactClick(domNode) {
+      if (!domNode) return;
+      try {
+        const propKey = Object.keys(domNode).find(k => k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$'));
+        if (propKey && domNode[propKey]) {
+          const props = domNode[propKey];
+          if (typeof props.onClick === 'function') {
+            props.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: domNode, currentTarget: domNode });
+          }
+          if (typeof props.onPointerDown === 'function') {
+            props.onPointerDown({ preventDefault: () => {}, stopPropagation: () => {}, target: domNode, currentTarget: domNode });
+          }
+        }
+      } catch(e) {}
+    }
+
+    // Comprehensive multi-factor row finder across all syllabus representations
     function findBestRowForOrder(targetOrder, targetTitle, targetPageUrl) {
       // 1. Direct tagged attribute check
       const tagged = Array.from(document.querySelectorAll(`[data-cv-order="${targetOrder}"]`));
@@ -1078,46 +1118,51 @@
         } catch(e) {}
       }
 
-      const universalRowRegex = /^\s*(?:(?:Lecture|Lesson|Session|Class|Day|Part|Chapter|Module|Item|Video)\s*)?#?\s*0*(\d{1,4})[\s.\-–:–|]+(\S.+)$/i;
+      const orderRegex = new RegExp(`^\\s*#?\\s*0*${targetOrder}\\b`, 'i');
+      const cleanTitle = (targetTitle || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
+      const titleWords = cleanTitle.split(/\s+/).filter(w => w.length > 2);
 
       // 3. Search candidate elements across syllabus list
       const candidates = document.querySelectorAll(
-        'a, button, [role="button"], [role="listitem"], li, tr, [class*="item" i], [class*="lecture" i], [class*="lesson" i], [class*="row" i], div'
+        'a, button, [role="button"], [role="listitem"], li, tr, [class*="item" i], [class*="lecture" i], [class*="lesson" i], [class*="row" i], div, span, p'
       );
 
       let bestMatch = null;
       let bestScore = -1;
 
       for (const el of candidates) {
-        if (el.closest('nav, header, footer, [aria-label*="note" i], #coursevault-floating-badge')) continue;
+        if (el.closest('nav, header, footer, [aria-label*="note" i], #coursevault-floating-badge, script, style')) continue;
 
-        const text = extractCleanRowTitle(el);
+        const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
         if (!text || text.length < 2) continue;
 
-        const match = universalRowRegex.exec(text);
-        let isMatch = false;
+        const lower = text.toLowerCase();
+        let score = 0;
 
-        if (match && parseInt(match[1], 10) === targetOrder) {
-          isMatch = true;
-        } else if (targetTitle) {
-          const lower = text.toLowerCase();
-          if (lower.includes(targetTitle) || (match && match[2].trim().toLowerCase().includes(targetTitle))) {
-            isMatch = true;
+        // Match order prefix: e.g. "02 Course Objective"
+        if (orderRegex.test(text)) {
+          score += 60;
+        }
+
+        // Match clean title keywords: e.g. "course objective"
+        if (titleWords.length > 0) {
+          let matchedWords = 0;
+          for (const w of titleWords) {
+            if (lower.includes(w)) matchedWords++;
           }
-        } else if (/^\s*0*(\d{1,4})\b/.test(text)) {
-          const numMatch = /^\s*0*(\d{1,4})\b/.exec(text);
-          if (numMatch && parseInt(numMatch[1], 10) === targetOrder) {
-            isMatch = true;
+          if (matchedWords === titleWords.length) {
+            score += 80;
+          } else if (matchedWords > 0) {
+            score += matchedWords * 25;
           }
         }
 
-        if (isMatch) {
-          let score = 10;
+        if (score > 0) {
           if (el.tagName === 'A') score += 50;
           if (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') score += 40;
           if (el.tagName === 'LI') score += 30;
           // Prefer leaf elements (smaller childElementCount)
-          score += Math.max(0, 20 - (el.childElementCount || 0));
+          score += Math.max(0, 15 - (el.childElementCount || 0));
 
           if (score > bestScore) {
             bestScore = score;
@@ -1201,28 +1246,44 @@
         return true;
       }
 
-      // First, unroll any collapsed chapter/module accordions so hidden rows become accessible
+      // 1. Unroll any closed sidebar, drawer or curriculum toggles
       try {
-        const collapsed = document.querySelectorAll('details:not([open]), [aria-expanded="false"]');
+        const sidebarToggles = document.querySelectorAll(
+          'button[aria-label*="content" i], button[aria-label*="course" i], button[aria-label*="sidebar" i], button[aria-label*="playlist" i], button[aria-label*="menu" i], .sidebar-toggle, .drawer-toggle, .course-content-toggle, [class*="curriculum-toggle" i]'
+        );
+        sidebarToggles.forEach(btn => {
+          if (btn.getAttribute('aria-expanded') === 'false') {
+            clickElementThoroughly(btn);
+          }
+        });
+      } catch (e) {}
+
+      // 2. Unroll any collapsed chapter/module accordions so hidden rows become accessible
+      try {
+        const collapsed = document.querySelectorAll('details:not([open]), [aria-expanded="false"], [class*="accordion" i]:not([class*="open" i]):not([class*="active" i]), [class*="collapse" i]:not([class*="show" i])');
         collapsed.forEach(c => {
           if (c.tagName === 'DETAILS') c.open = true;
           else clickElementThoroughly(c);
         });
       } catch (e) {}
 
-      // Find the specific leaf row
+      // Find the specific leaf row or anchor
       const targetRow = findBestRowForOrder(targetOrder, targetTitle, message.pageUrl);
 
       if (targetRow) {
-        // Multi-target clicks across candidate child elements and the row itself
-        const clickables = Array.from(targetRow.querySelectorAll('a, button, [role="button"], [class*="title" i], [class*="link" i], [class*="name" i], [class*="item" i]'))
-          .filter(el => !el.matches('svg, path, i, img'));
+        // Find parent container row if targetRow was an inner text element
+        const parentRow = targetRow.closest('li, tr, [role="listitem"], a, [class*="item" i], [class*="row" i], [class*="lecture" i], [class*="lesson" i]') || targetRow;
+
+        // Multi-target clicks across candidate child elements, parent row, and leaf element
+        const clickables = Array.from(parentRow.querySelectorAll('a, button, [role="button"], [class*="title" i], [class*="link" i], [class*="name" i], [class*="play" i], [class*="icon" i], [class*="btn" i]'))
+          .filter(el => !el.matches('svg, path'));
 
         clickables.forEach(c => clickElementThoroughly(c));
         clickElementThoroughly(targetRow);
+        if (parentRow !== targetRow) clickElementThoroughly(parentRow);
 
-        // Check if element has an anchor link differing from current URL
-        const anchorEl = targetRow.tagName === 'A' ? targetRow : targetRow.querySelector('a');
+        // Check if element or parent has an anchor link differing from current URL
+        const anchorEl = targetRow.tagName === 'A' ? targetRow : parentRow.tagName === 'A' ? parentRow : parentRow.querySelector('a');
         if (anchorEl && anchorEl.href && anchorEl.href.startsWith('http') && !anchorEl.href.includes('#') && anchorEl.href !== window.location.href) {
           setTimeout(() => {
             try {
