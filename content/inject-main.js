@@ -28,6 +28,48 @@
     }
   });
 
+  // Direct In-Page Player Play Trigger (Unmutes & plays Video.js, JWPlayer, Hls.js, or HTML5 video)
+  window.addEventListener('CourseVault:Trigger_Main_Play', () => {
+    try {
+      // 1. Video.js
+      if (typeof window.videojs === 'function' && typeof window.videojs.getAllPlayers === 'function') {
+        const players = window.videojs.getAllPlayers();
+        players.forEach(p => {
+          try {
+            if (typeof p.muted === 'function') p.muted(true);
+            if (typeof p.play === 'function') p.play();
+          } catch (e) {}
+        });
+      }
+
+      // 2. JWPlayer
+      if (typeof window.jwplayer === 'function') {
+        try {
+          const jw = window.jwplayer();
+          if (jw && typeof jw.setMute === 'function') jw.setMute(true);
+          if (jw && typeof jw.play === 'function') jw.play();
+        } catch (e) {}
+      }
+
+      // 3. Direct HTML5 Media tags in main page context
+      const videos = document.querySelectorAll('video, audio');
+      videos.forEach(v => {
+        try {
+          v.muted = true;
+          v.defaultMuted = true;
+          v.volume = 0;
+          v.setAttribute('muted', '');
+          v.playsInline = true;
+          v.setAttribute('playsinline', '');
+          if (v.paused) {
+            const p = v.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          }
+        } catch (e) {}
+      });
+    } catch (e) {}
+  });
+
   // Passive DRM Detection Hook on Navigator.prototype.requestMediaKeySystemAccess
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.requestMediaKeySystemAccess === 'function') {

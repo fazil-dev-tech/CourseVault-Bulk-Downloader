@@ -849,7 +849,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         chrome.tabs.sendMessage(currentTabId, {
           type: 'PLAY_LECTURE_ROW',
           order: item.order,
-          title: item.title
+          title: item.title,
+          pageUrl: item.pageUrl
         }, (resp) => {
           if (chrome.runtime.lastError || !resp?.success) {
             alert(`Please click or play "${item.title}" on the course page once so its video stream can be loaded.`);

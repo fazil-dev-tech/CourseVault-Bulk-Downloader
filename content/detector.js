@@ -1023,6 +1023,138 @@
       return true;
     }
 
+    // Thorough multi-point simulation with genuine coordinates
+    function clickElementThoroughly(el) {
+      if (!el) return;
+      try {
+        el.scrollIntoView({ behavior: 'auto', block: 'center' });
+      } catch (e) {}
+
+      const rect = el.getBoundingClientRect();
+      const cx = Math.max(1, Math.round(rect.left + (rect.width > 0 ? rect.width / 2 : 10)));
+      const cy = Math.max(1, Math.round(rect.top + (rect.height > 0 ? rect.height / 2 : 10)));
+
+      const eventOpts = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window,
+        clientX: cx,
+        clientY: cy,
+        screenX: cx,
+        screenY: cy,
+        button: 0,
+        buttons: 1
+      };
+
+      try { el.dispatchEvent(new PointerEvent('pointerover', { ...eventOpts, buttons: 0 })); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mouseover', { ...eventOpts, buttons: 0 })); } catch(e) {}
+      try { el.dispatchEvent(new PointerEvent('pointerenter', { ...eventOpts, buttons: 0 })); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mouseenter', { ...eventOpts, buttons: 0 })); } catch(e) {}
+      try { el.dispatchEvent(new PointerEvent('pointerdown', { ...eventOpts, pointerId: 1, pointerType: 'mouse', isPrimary: true })); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mousedown', eventOpts)); } catch(e) {}
+      try { if (typeof el.focus === 'function') el.focus(); } catch(e) {}
+      try { el.dispatchEvent(new PointerEvent('pointerup', { ...eventOpts, buttons: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true })); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mouseup', { ...eventOpts, buttons: 0 })); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('click', { ...eventOpts, buttons: 0, detail: 1 })); } catch(e) {}
+      try { if (typeof el.click === 'function') el.click(); } catch(e) {}
+    }
+
+    // Helper to find leaf row element rather than an outer wrapper container
+    function findBestRowForOrder(targetOrder, targetTitle) {
+      const tagged = Array.from(document.querySelectorAll(`[data-cv-order="${targetOrder}"]`));
+      if (tagged.length > 0) {
+        tagged.sort((a, b) => (a.childElementCount || 0) - (b.childElementCount || 0));
+        return tagged[0];
+      }
+
+      const candidates = Array.from(document.querySelectorAll(
+        'a, button, [role="button"], [role="listitem"], li, tr, [class*="lesson" i], [class*="lecture" i], [class*="item" i], [class*="row" i]'
+      ));
+      const universalRowRegex = /^\s*(?:(?:Lecture|Lesson|Session|Class|Day|Part|Chapter|Module|Item|Video)\s*)?#?\s*0*(\d{1,4})[\s.\-–:–|]+(\S.+)$/i;
+
+      for (const el of candidates) {
+        if (el.closest('nav, header, footer, [aria-label*="note" i]')) continue;
+        if (el.querySelector('[class*="lesson" i], [class*="lecture" i], [role="listitem"], li')) continue;
+
+        const text = extractCleanRowTitle(el);
+        if (!text) continue;
+
+        const match = universalRowRegex.exec(text);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          const name = match[2].trim().toLowerCase();
+          if (num === targetOrder || (targetTitle && (name === targetTitle || name.includes(targetTitle) || targetTitle.includes(name)))) {
+            return el;
+          }
+        } else if (targetTitle && text.toLowerCase().includes(targetTitle)) {
+          return el;
+        }
+      }
+      return null;
+    }
+
+    // Continuous deep media player activator
+    function triggerAllPlayersPlay() {
+      let playedAny = false;
+
+      // 1. Direct & Shadow DOM video/audio elements
+      const videos = findDeepVideos(document);
+      videos.forEach(v => {
+        try {
+          v.muted = true;
+          v.defaultMuted = true;
+          v.volume = 0;
+          v.setAttribute('muted', '');
+          v.playsInline = true;
+          v.setAttribute('playsinline', '');
+          if (v.paused) {
+            const p = v.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+            playedAny = true;
+          }
+        } catch(e) {}
+      });
+
+      // 2. Click all player play buttons / overlays
+      const playButtonSelectors = [
+        '.vjs-big-play-button', '.vjs-play-control',
+        '.plyr__control--overlaid', '[data-plyr="play"]',
+        '.jw-display-icon-container', '.jw-icon-playback',
+        'button[aria-label*="play" i]', 'button[title*="play" i]',
+        '[data-action="play"]', '[data-purpose*="play"]',
+        '.play-btn', '.player-play', '.video-play', '.play-button',
+        '.player-poster', '.video-poster',
+        'button.play', '[role="button"][aria-label*="play" i]'
+      ];
+
+      playButtonSelectors.forEach(sel => {
+        try {
+          document.querySelectorAll(sel).forEach(btn => {
+            clickElementThoroughly(btn);
+            playedAny = true;
+          });
+        } catch(e) {}
+      });
+
+      // 3. PostMessage play commands to any player iframes
+      try {
+        document.querySelectorAll('iframe').forEach(ifr => {
+          try {
+            ifr.contentWindow.postMessage('{"method":"play"}', '*');
+            ifr.contentWindow.postMessage('{"event":"command","func":"playVideo"}', '*');
+          } catch(e) {}
+        });
+      } catch(e) {}
+
+      // 4. Notify MAIN world to trigger player instance directly
+      try {
+        window.dispatchEvent(new CustomEvent('CourseVault:Trigger_Main_Play'));
+      } catch(e) {}
+
+      return playedAny;
+    }
+
     if (message.type === 'PLAY_LECTURE_ROW') {
       const targetOrder = message.order;
       const targetTitle = (message.title || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
@@ -1039,94 +1171,91 @@
         const collapsed = document.querySelectorAll('details:not([open]), [aria-expanded="false"]');
         collapsed.forEach(c => {
           if (c.tagName === 'DETAILS') c.open = true;
-          else if (typeof c.click === 'function') c.click();
+          else clickElementThoroughly(c);
         });
       } catch (e) {}
 
-      // First, try exact matching via tagged data-cv-order attribute
-      let targetRow = document.querySelector(`[data-cv-order="${targetOrder}"]`);
-
-      if (!targetRow) {
-        // Search candidate rows on the page to trigger playback
-        const candidateRows = document.querySelectorAll('li, tr, [role="listitem"], [class*="item" i], [class*="lecture" i], [class*="lesson" i], div, a');
-        const universalRowRegex = /^\s*(?:(?:Lecture|Lesson|Session|Class|Day|Part|Chapter|Module|Item|Video)\s*)?#?\s*0*(\d{1,4})[\s.\-–:–|]+(\S.+)$/i;
-
-        for (const row of candidateRows) {
-          if (row.closest('nav, header, footer, [aria-label*="note" i]')) continue;
-          const text = extractCleanRowTitle(row);
-          if (!text) continue;
-
-          const match = universalRowRegex.exec(text);
-          if (match) {
-            const num = parseInt(match[1], 10);
-            const name = match[2].trim().toLowerCase();
-            if (num === targetOrder || (targetTitle && (name === targetTitle || name.includes(targetTitle) || targetTitle.includes(name)))) {
-              targetRow = row;
-              break;
-            }
-          } else if (targetTitle && text.toLowerCase().includes(targetTitle)) {
-            targetRow = row;
-            break;
-          }
-        }
-      }
+      // Find the specific leaf row
+      const targetRow = findBestRowForOrder(targetOrder, targetTitle);
 
       if (targetRow) {
-        try {
-          targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        } catch (e) {}
+        // Multi-target clicks across candidate child elements and the row itself
+        const clickables = Array.from(targetRow.querySelectorAll('a, button, [role="button"], [class*="title" i], [class*="link" i], [class*="name" i], [class*="item" i]'))
+          .filter(el => !el.matches('svg, path, i, img'));
 
-        const clickTarget = targetRow.querySelector('button, [role="button"], a, svg, [class*="title" i], [class*="link" i]') || targetRow;
-        
-        // Dispatch full pointer and mouse interaction chain for React/Vue SPA compatibility
-        const mouseEvents = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
-        mouseEvents.forEach(evt => {
-          try {
-            clickTarget.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));
-          } catch (e) {}
-        });
+        clickables.forEach(c => clickElementThoroughly(c));
+        clickElementThoroughly(targetRow);
 
-        try { clickTarget.click(); } catch (e) {}
-        try { targetRow.click(); } catch (e2) {}
+        // Immediate play trigger
+        triggerAllPlayersPlay();
 
-        // Programmatically trigger video player playback so modern players begin stream retrieval
-        const triggerVideoPlay = () => {
-          try {
-            const v = document.querySelector('video');
-            if (v) {
-              v.muted = true;
-              v.play().catch(() => {});
-            }
-            const playBtn = document.querySelector('.vjs-big-play-button, [aria-label*="play" i], button.play, .play-btn, .player-poster, [data-action="play"]');
-            if (playBtn) playBtn.click();
-          } catch (e) {}
-        };
-        triggerVideoPlay();
-        setTimeout(triggerVideoPlay, 300);
-        setTimeout(triggerVideoPlay, 600);
+        // Continuous active play-trigger loop to catch player as soon as it mounts
+        if (window.__cv_active_play_interval) {
+          clearInterval(window.__cv_active_play_interval);
+        }
+        let playIntervalCount = 0;
+        window.__cv_active_play_interval = setInterval(() => {
+          playIntervalCount++;
+          triggerAllPlayersPlay();
+          if (playIntervalCount >= 30) { // ~10.5 seconds
+            clearInterval(window.__cv_active_play_interval);
+            window.__cv_active_play_interval = null;
+          }
+        }, 350);
 
         setTimeout(() => {
           let directSource = null;
           let qualityLabel = 'Stream HD';
           try {
-            const v = document.querySelector('video');
-            if (v && (v.currentSrc || v.src)) {
+            const videos = findDeepVideos(document);
+            for (const v of videos) {
               const src = v.currentSrc || v.src;
               if (src && src.startsWith('http') && !isChunkOrSegment(src)) {
                 directSource = src;
                 if (v.videoHeight) qualityLabel = `${v.videoHeight}p`;
+                break;
               }
             }
           } catch (e) {}
 
-          scheduleScan(250);
+          scheduleScan(200);
           sendResponse({ success: true, clicked: true, directSource, qualityLabel });
-        }, 500);
+        }, 400);
 
         return true; // Async response
       }
 
+      // Fallback: If sequential next lecture button is present on player
+      const nextBtn = document.querySelector('button[aria-label*="next" i], a[aria-label*="next" i], button[title*="next" i], .vjs-next-button, .next-lecture, .next-btn, .btn-next');
+      if (nextBtn) {
+        clickElementThoroughly(nextBtn);
+        triggerAllPlayersPlay();
+        scheduleScan(200);
+        sendResponse({ success: true, clicked: true, usedNextButton: true });
+        return true;
+      }
+
       sendResponse({ success: false, reason: 'Row not found' });
+      return true;
+    }
+
+    if (message.type === 'TRIGGER_ACTIVE_PLAYER_PLAY') {
+      const didPlay = triggerAllPlayersPlay();
+      sendResponse({ success: true, played: didPlay });
+      return true;
+    }
+
+    if (message.type === 'STOP_PLAY_TRIGGER') {
+      if (window.__cv_active_play_interval) {
+        clearInterval(window.__cv_active_play_interval);
+        window.__cv_active_play_interval = null;
+      }
+      try {
+        findDeepVideos(document).forEach(v => {
+          try { v.pause(); } catch (e) {}
+        });
+      } catch (e) {}
+      sendResponse({ success: true });
       return true;
     }
   });

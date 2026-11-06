@@ -538,6 +538,27 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         });
       } catch (e) {}
 
+      // If the item already has a verified stream URL (e.g. from previously played sessions),
+      // enqueue and start download immediately without webpage automation delay!
+      if (targetItem.sources && targetItem.sources.length > 0 && targetItem.sources[0]?.url && targetItem.sources[0].url.startsWith('http')) {
+        await queueManager.addItems([{ ...targetItem, qualityLabel: quality }]);
+        currentBulkBatchInfo.saved++;
+        currentBulkBatchInfo.scanned++;
+        currentBulkBatchInfo.status = 'running';
+        isQueueRunning = true;
+        processQueue();
+
+        try {
+          chrome.runtime.sendMessage({
+            type: 'BULK_BATCH_PROGRESS',
+            info: { ...currentBulkBatchInfo }
+          });
+        } catch (e) {}
+
+        await new Promise(r => setTimeout(r, 350));
+        continue;
+      }
+
       const existingMedia = tabMediaMap.get(tabId) || [];
       const knownUrls = new Set(existingMedia.map(m => m.url));
       const startCaptureTimestamp = Date.now();
@@ -546,7 +567,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         chrome.tabs.sendMessage(tabId, {
           type: 'PLAY_LECTURE_ROW',
           order: targetItem.order,
-          title: targetItem.title
+          title: targetItem.title,
+          pageUrl: targetItem.pageUrl
         }, (res) => resolve(res));
       });
 
@@ -574,11 +596,18 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      const maxAttempts = 20;
+      const maxAttempts = 35; // Allow up to 14 seconds for stream manifest generation & lazy loading
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
-        await new Promise(r => setTimeout(r, 350));
+        await new Promise(r => setTimeout(r, 400));
+
+        // Re-trigger player play every ~1.2s to trigger newly rendered player DOM components
+        if (attempts % 3 === 0) {
+          try {
+            chrome.tabs.sendMessage(tabId, { type: 'TRIGGER_ACTIVE_PLAYER_PLAY' }, () => {});
+          } catch (e) {}
+        }
 
         // 1. Check if network sniffer captured any stream for this tab since play started
         const latestCaptured = lastCapturedMediaMap.get(tabId);
@@ -595,6 +624,11 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
           break;
         }
       }
+
+      // Stop continuous play trigger in tab to conserve CPU and bandwidth
+      try {
+        chrome.tabs.sendMessage(tabId, { type: 'STOP_PLAY_TRIGGER' }, () => {});
+      } catch (e) {}
 
       if (capturedStream && capturedStream.url) {
         targetItem.sources = [{
