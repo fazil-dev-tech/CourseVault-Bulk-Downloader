@@ -499,9 +499,163 @@ let currentBulkBatchInfo = {
   scanned: 0,
   saved: 0,
   skippedNonVideo: 0,
+  failedCapture: 0,
   currentTitle: '',
   status: 'idle'
 };
+
+/**
+ * Activates and plays a lecture row directly inside the webpage's MAIN world context.
+ * Directly invokes React 17/18 Fiber props and dispatches events across frames.
+ */
+async function activateLectureInMainWorld(tabId, order, title, pageUrl) {
+  if (!chrome.scripting || !chrome.scripting.executeScript) return null;
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      world: 'MAIN',
+      func: (targetOrder, targetTitle, targetPageUrl) => {
+        try {
+          window.dispatchEvent(new CustomEvent('CourseVault:Execute_Play_Row', {
+            detail: { order: targetOrder, title: targetTitle, pageUrl: targetPageUrl }
+          }));
+        } catch(e) {}
+
+        const cleanTitle = (targetTitle || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
+        const orderRegex = new RegExp(`^\\s*#?\\s*0*${targetOrder}\\b`, 'i');
+        const titleWords = cleanTitle.split(/\s+/).filter(w => w.length > 2);
+
+        function triggerReactProps(domNode) {
+          let curr = domNode;
+          let depth = 0;
+          while (curr && depth < 6) {
+            const keys = Object.keys(curr);
+            for (const k of keys) {
+              if (k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$')) {
+                const props = curr[k];
+                if (props) {
+                  if (typeof props.onClick === 'function') {
+                    try { props.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
+                  }
+                  if (typeof props.onSelect === 'function') {
+                    try { props.onSelect({ target: curr }); } catch(err) {}
+                  }
+                }
+              }
+              if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
+                const fiber = curr[k];
+                if (fiber && fiber.memoizedProps) {
+                  if (typeof fiber.memoizedProps.onClick === 'function') {
+                    try { fiber.memoizedProps.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
+                  }
+                }
+              }
+            }
+            curr = curr.parentElement;
+            depth++;
+          }
+        }
+
+        function clickEl(el) {
+          if (!el) return;
+          try { el.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch(err) {}
+          const opts = { bubbles: true, cancelable: true, composed: true, view: window };
+          try { el.dispatchEvent(new PointerEvent('pointerdown', opts)); } catch(err) {}
+          try { el.dispatchEvent(new MouseEvent('mousedown', opts)); } catch(err) {}
+          try { el.dispatchEvent(new PointerEvent('pointerup', opts)); } catch(err) {}
+          try { el.dispatchEvent(new MouseEvent('mouseup', opts)); } catch(err) {}
+          try { el.dispatchEvent(new MouseEvent('click', opts)); } catch(err) {}
+          try { if (typeof el.click === 'function') el.click(); } catch(err) {}
+          triggerReactProps(el);
+        }
+
+        let rowEl = document.querySelector(`[data-cv-order="${targetOrder}"]`);
+        if (!rowEl) {
+          const candidates = document.querySelectorAll(
+            'li, a, div[class*="item" i], div[class*="lecture" i], div[class*="lesson" i], div[class*="row" i], [role="listitem"]'
+          );
+          let bestScore = -1;
+          for (const c of candidates) {
+            if (c.closest('nav, header, footer, script, style')) continue;
+            const text = (c.textContent || '').trim().replace(/\s+/g, ' ');
+            if (text.length < 3) continue;
+            let score = 0;
+            if (orderRegex.test(text)) score += 60;
+            if (titleWords.length > 0) {
+              const lower = text.toLowerCase();
+              let matched = 0;
+              for (const w of titleWords) { if (lower.includes(w)) matched++; }
+              if (matched === titleWords.length) score += 80;
+              else if (matched > 0) score += matched * 25;
+            }
+            if (score > bestScore) {
+              bestScore = score;
+              rowEl = c;
+            }
+          }
+        }
+
+        if (rowEl) {
+          const parentAccordion = rowEl.closest('details:not([open]), [aria-expanded="false"], [class*="accordion" i]:not([class*="open" i]):not([class*="active" i])');
+          if (parentAccordion) {
+            if (parentAccordion.tagName === 'DETAILS') parentAccordion.open = true;
+            else clickEl(parentAccordion);
+          }
+
+          clickEl(rowEl);
+
+          function triggerPlay() {
+            document.querySelectorAll('video, audio').forEach(v => {
+              try {
+                v.muted = true;
+                v.volume = 0;
+                v.setAttribute('muted', '');
+                v.playsInline = true;
+                if (v.paused) v.play().catch(() => {});
+              } catch(e) {}
+            });
+            try {
+              if (typeof window.videojs === 'function' && typeof window.videojs.getAllPlayers === 'function') {
+                window.videojs.getAllPlayers().forEach(p => { try { p.muted(true); p.play(); } catch(e){} });
+              }
+              if (typeof window.jwplayer === 'function') {
+                try { const jw = window.jwplayer(); if (jw) { jw.setMute(true); jw.play(); } } catch(e){}
+              }
+            } catch(e) {}
+
+            const playButtons = document.querySelectorAll(
+              'button[aria-label*="play" i], button[title*="play" i], [data-action="play"], [data-purpose*="play"], ' +
+              '.play-btn, .player-play, .video-play, .play-button, button.play, [role="button"][aria-label*="play" i], ' +
+              '.vjs-big-play-button, .vjs-play-control, .plyr__control--overlaid, [data-plyr="play"], ' +
+              '[class*="player" i] button svg, [class*="bottom" i] button svg, button svg polygon, button [class*="play" i]'
+            );
+            playButtons.forEach(btn => {
+              try {
+                const target = btn.closest('button, [role="button"]') || btn;
+                target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                if (typeof target.click === 'function') target.click();
+              } catch(e) {}
+            });
+          }
+
+          triggerPlay();
+          setTimeout(triggerPlay, 400);
+          setTimeout(triggerPlay, 1000);
+
+          return { success: true, rowFound: true };
+        }
+
+        return { success: false, rowFound: false };
+      },
+      args: [order, title, pageUrl]
+    });
+
+    const found = results && results.find(r => r.result && r.result.rowFound);
+    return found ? found.result : (results && results[0]?.result) || null;
+  } catch(err) {
+    return null;
+  }
+}
 
 /**
  * Executes full background bulk batch across playlist lessons,
@@ -518,6 +672,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
     scanned: 0,
     saved: 0,
     skippedNonVideo: 0,
+    failedCapture: 0,
     currentTitle: '',
     status: 'running'
   };
@@ -555,8 +710,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         });
       } catch (e) {}
 
-      // If the item already has a verified stream URL (e.g. from previously played sessions),
-      // enqueue and start download immediately without webpage automation delay!
+      // If the item already has a verified stream URL, enqueue immediately
       if (targetItem.sources && targetItem.sources.length > 0 && targetItem.sources[0]?.url && targetItem.sources[0].url.startsWith('http')) {
         await queueManager.addItems([{ ...targetItem, qualityLabel: quality }]);
         currentBulkBatchInfo.saved++;
@@ -580,6 +734,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       const knownUrls = new Set(existingMedia.map(m => m.url));
       const startCaptureTimestamp = Date.now();
 
+      // Trigger via isolated world message
       const playRes = await new Promise((resolve) => {
         chrome.tabs.sendMessage(tabId, {
           type: 'PLAY_LECTURE_ROW',
@@ -589,21 +744,10 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         }, (res) => resolve(res));
       });
 
-      // Cross-frame dispatch to guarantee child iframes receive row playback triggers
-      try {
-        if (chrome.scripting && chrome.scripting.executeScript) {
-          chrome.scripting.executeScript({
-            target: { tabId, allFrames: true },
-            func: (order, title, pageUrl) => {
-              window.dispatchEvent(new CustomEvent('CourseVault:Execute_Play_Row', {
-                detail: { order, title, pageUrl }
-              }));
-            },
-            args: [targetItem.order, targetItem.title, targetItem.pageUrl]
-          }).catch(() => {});
-        }
-      } catch (e) {}
+      // Also trigger via MAIN world execution for direct React Fiber props invocation
+      await activateLectureInMainWorld(tabId, targetItem.order, targetItem.title, targetItem.pageUrl);
 
+      // Explicit non-video detection (quizzes, assignments, reading notes)
       if (playRes && playRes.isNonVideo) {
         currentBulkBatchInfo.skippedNonVideo++;
         currentBulkBatchInfo.scanned++;
@@ -617,7 +761,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         continue;
       }
 
-      // Check if playRes already detected direct video source on the page
+      // Check if playRes detected direct video source
       let capturedStream = null;
       if (playRes && playRes.directSource && playRes.directSource.startsWith('http')) {
         capturedStream = {
@@ -628,7 +772,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      const maxAttempts = 35; // Allow up to 14 seconds for stream manifest generation & lazy loading
+      const maxAttempts = 35; // Up to ~14 seconds for stream manifest generation & lazy loading
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
@@ -643,14 +787,14 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
 
         // 1. Check if network sniffer captured any stream for this tab since play started
         const latestCaptured = lastCapturedMediaMap.get(tabId);
-        if (latestCaptured && latestCaptured.timestamp >= startCaptureTimestamp - 200 && latestCaptured.url && !knownUrls.has(latestCaptured.url)) {
+        if (latestCaptured && latestCaptured.timestamp >= startCaptureTimestamp - 300 && latestCaptured.url) {
           capturedStream = latestCaptured;
           break;
         }
 
         // 2. Check tabMediaMap for any newly added stream
         const currentMedia = tabMediaMap.get(tabId) || [];
-        const newStream = currentMedia.find(m => m.url && !knownUrls.has(m.url));
+        const newStream = currentMedia.find(m => m.url && (!knownUrls.has(m.url) || (latestCaptured && latestCaptured.url === m.url)));
         if (newStream && newStream.url) {
           capturedStream = newStream;
           break;
@@ -675,7 +819,9 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         isQueueRunning = true;
         processQueue();
       } else {
-        currentBulkBatchInfo.skippedNonVideo++;
+        // Capture timed out for this item - never mislabel real videos as skippedNonVideo!
+        console.warn(`[ServiceWorker] Stream capture timed out for lesson "${targetItem.title}"`);
+        currentBulkBatchInfo.failedCapture = (currentBulkBatchInfo.failedCapture || 0) + 1;
       }
 
       currentBulkBatchInfo.scanned++;
@@ -688,7 +834,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         });
       } catch (e) {}
 
-      await new Promise(r => setTimeout(r, 600));
+      await new Promise(r => setTimeout(r, 500));
     }
 
     currentBulkBatchInfo.status = isBulkBatchActive ? 'completed' : 'stopped';
@@ -713,6 +859,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       });
     } catch (e) {}
   }
+}
 }
 
 /**

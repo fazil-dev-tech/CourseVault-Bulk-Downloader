@@ -1043,7 +1043,7 @@
       return true;
     }
 
-    // Thorough multi-point simulation with genuine coordinates
+    // Clean genuine event simulation on target element
     function clickElementThoroughly(el) {
       if (!el) return;
       try {
@@ -1063,41 +1063,27 @@
         clientY: cy,
         screenX: cx,
         screenY: cy,
-        button: 0,
-        buttons: 1
+        button: 0
       };
 
-      try { el.dispatchEvent(new PointerEvent('pointerover', { ...eventOpts, buttons: 0 })); } catch(e) {}
-      try { el.dispatchEvent(new MouseEvent('mouseover', { ...eventOpts, buttons: 0 })); } catch(e) {}
-      try { el.dispatchEvent(new PointerEvent('pointerenter', { ...eventOpts, buttons: 0 })); } catch(e) {}
-      try { el.dispatchEvent(new MouseEvent('mouseenter', { ...eventOpts, buttons: 0 })); } catch(e) {}
-      try { el.dispatchEvent(new PointerEvent('pointerdown', { ...eventOpts, pointerId: 1, pointerType: 'mouse', isPrimary: true })); } catch(e) {}
-      try { el.dispatchEvent(new MouseEvent('mousedown', eventOpts)); } catch(e) {}
+      try { el.dispatchEvent(new PointerEvent('pointerover', eventOpts)); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mouseover', eventOpts)); } catch(e) {}
+      try { el.dispatchEvent(new PointerEvent('pointerenter', eventOpts)); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mouseenter', eventOpts)); } catch(e) {}
+      try { el.dispatchEvent(new PointerEvent('pointerdown', { ...eventOpts, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 })); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mousedown', { ...eventOpts, buttons: 1 })); } catch(e) {}
       try { if (typeof el.focus === 'function') el.focus(); } catch(e) {}
-      try { el.dispatchEvent(new PointerEvent('pointerup', { ...eventOpts, buttons: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true })); } catch(e) {}
-      try { el.dispatchEvent(new MouseEvent('mouseup', { ...eventOpts, buttons: 0 })); } catch(e) {}
-      try { el.dispatchEvent(new MouseEvent('click', { ...eventOpts, buttons: 0, detail: 1 })); } catch(e) {}
+      try { el.dispatchEvent(new PointerEvent('pointerup', { ...eventOpts, pointerId: 1, pointerType: 'mouse', isPrimary: true })); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('mouseup', eventOpts)); } catch(e) {}
+      try { el.dispatchEvent(new MouseEvent('click', { ...eventOpts, detail: 1 })); } catch(e) {}
       try { if (typeof el.click === 'function') el.click(); } catch(e) {}
 
-      // React 17/18 fiber event invoker fallback
-      triggerReactClick(el);
-    }
-
-    // Direct React internal props invoker (bypasses synthetic event drops)
-    function triggerReactClick(domNode) {
-      if (!domNode) return;
+      // Fallback: Notify MAIN world to invoke React fiber handler directly
       try {
-        const propKey = Object.keys(domNode).find(k => k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$'));
-        if (propKey && domNode[propKey]) {
-          const props = domNode[propKey];
-          if (typeof props.onClick === 'function') {
-            props.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: domNode, currentTarget: domNode });
-          }
-          if (typeof props.onPointerDown === 'function') {
-            props.onPointerDown({ preventDefault: () => {}, stopPropagation: () => {}, target: domNode, currentTarget: domNode });
-          }
-        }
-      } catch(e) {}
+        window.dispatchEvent(new CustomEvent('CourseVault:Execute_Play_Row', {
+          detail: { order: parseInt(el.getAttribute('data-cv-order'), 10), title: el.getAttribute('data-cv-title') }
+        }));
+      } catch (e) {}
     }
 
     // Comprehensive multi-factor row finder across all syllabus representations
@@ -1246,10 +1232,10 @@
         return true;
       }
 
-      // 1. Unroll any closed sidebar, drawer or curriculum toggles
+      // 1. Unroll any closed curriculum sidebar / drawer toggles
       try {
         const sidebarToggles = document.querySelectorAll(
-          'button[aria-label*="content" i], button[aria-label*="course" i], button[aria-label*="sidebar" i], button[aria-label*="playlist" i], button[aria-label*="menu" i], .sidebar-toggle, .drawer-toggle, .course-content-toggle, [class*="curriculum-toggle" i]'
+          'button[aria-label*="content" i], button[aria-label*="course" i], button[aria-label*="sidebar" i], button[aria-label*="playlist" i], .sidebar-toggle, .drawer-toggle, .course-content-toggle, [class*="curriculum-toggle" i]'
         );
         sidebarToggles.forEach(btn => {
           if (btn.getAttribute('aria-expanded') === 'false') {
@@ -1258,9 +1244,12 @@
         });
       } catch (e) {}
 
-      // 2. Unroll any collapsed chapter/module accordions so hidden rows become accessible
+      // 2. Unroll any collapsed chapter/module accordions in curriculum container
       try {
-        const collapsed = document.querySelectorAll('details:not([open]), [aria-expanded="false"], [class*="accordion" i]:not([class*="open" i]):not([class*="active" i]), [class*="collapse" i]:not([class*="show" i])');
+        const curriculumContainer = document.querySelector(
+          'aside, [class*="sidebar" i], [class*="curriculum" i], [class*="playlist" i], [class*="lessons" i], [class*="lecture" i], [class*="drawer" i]'
+        ) || document.body;
+        const collapsed = curriculumContainer.querySelectorAll('details:not([open]), [class*="accordion" i][aria-expanded="false"], [class*="module" i][aria-expanded="false"], [class*="chapter" i][aria-expanded="false"], [class*="section" i][aria-expanded="false"]');
         collapsed.forEach(c => {
           if (c.tagName === 'DETAILS') c.open = true;
           else clickElementThoroughly(c);
@@ -1274,16 +1263,19 @@
         // Find parent container row if targetRow was an inner text element
         const parentRow = targetRow.closest('li, tr, [role="listitem"], a, [class*="item" i], [class*="row" i], [class*="lecture" i], [class*="lesson" i]') || targetRow;
 
-        // Multi-target clicks across candidate child elements, parent row, and leaf element
-        const clickables = Array.from(parentRow.querySelectorAll('a, button, [role="button"], [class*="title" i], [class*="link" i], [class*="name" i], [class*="play" i], [class*="icon" i], [class*="btn" i]'))
-          .filter(el => !el.matches('svg, path'));
+        // Click target row cleanly
+        const anchorEl = targetRow.tagName === 'A' ? targetRow : parentRow.tagName === 'A' ? parentRow : parentRow.querySelector('a');
+        const clickTarget = anchorEl || targetRow;
+        clickElementThoroughly(clickTarget);
 
-        clickables.forEach(c => clickElementThoroughly(c));
-        clickElementThoroughly(targetRow);
-        if (parentRow !== targetRow) clickElementThoroughly(parentRow);
+        // Notify MAIN world to invoke React props handler directly
+        try {
+          window.dispatchEvent(new CustomEvent('CourseVault:Execute_Play_Row', {
+            detail: { order: targetOrder, title: targetTitle, pageUrl: message.pageUrl }
+          }));
+        } catch (e) {}
 
         // Check if element or parent has an anchor link differing from current URL
-        const anchorEl = targetRow.tagName === 'A' ? targetRow : parentRow.tagName === 'A' ? parentRow : parentRow.querySelector('a');
         if (anchorEl && anchorEl.href && anchorEl.href.startsWith('http') && !anchorEl.href.includes('#') && anchorEl.href !== window.location.href) {
           setTimeout(() => {
             try {
@@ -1291,7 +1283,7 @@
                 window.location.href = anchorEl.href;
               }
             } catch(e) {}
-          }, 500);
+          }, 600);
         }
 
         // Immediate play trigger

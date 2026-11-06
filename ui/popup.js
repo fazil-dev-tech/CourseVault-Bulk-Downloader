@@ -1020,6 +1020,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const total = info.total || 0;
       const saved = info.saved || 0;
       const skipped = info.skippedNonVideo || 0;
+      const failed = info.failedCapture || 0;
 
       btnDownloadAllText.textContent = `⏹ Stop Batch (${scanned}/${total} • ${saved} Saved)`;
       if (info.currentTitle) {
@@ -1031,7 +1032,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('active-dl-bar').style.width = `${Math.max(5, pct)}%`;
         document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';
         document.getElementById('active-dl-percent').textContent = `${pct}%`;
-        document.getElementById('active-dl-bytes').textContent = `Lesson ${scanned} of ${total} (${saved} saved, ${skipped} non-video skipped)`;
+        let batchStatusDetails = `Lesson ${scanned} of ${total} (${saved} saved`;
+        if (skipped > 0) batchStatusDetails += `, ${skipped} non-video`;
+        if (failed > 0) batchStatusDetails += `, ${failed} timeout`;
+        batchStatusDetails += ')';
+        document.getElementById('active-dl-bytes').textContent = batchStatusDetails;
       }
     } else if (msg.type === 'BULK_BATCH_COMPLETED' || msg.type === 'BULK_BATCH_ERROR') {
       isBulkBatchRunning = false;

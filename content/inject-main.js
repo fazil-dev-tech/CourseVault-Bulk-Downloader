@@ -67,6 +67,119 @@
           }
         } catch (e) {}
       });
+
+      // 4. Click all visible play buttons / overlays and bottom bar play buttons
+      const playSelectors = [
+        '.vjs-big-play-button', '.vjs-play-control',
+        '.plyr__control--overlaid', '[data-plyr="play"]',
+        '.jw-display-icon-container', '.jw-icon-playback',
+        'button[aria-label*="play" i]', 'button[title*="play" i]',
+        '[data-action="play"]', '[data-purpose*="play"]',
+        '.play-btn', '.player-play', '.video-play', '.play-button',
+        'button.play', '[role="button"][aria-label*="play" i]',
+        // Bottom player bar play buttons (with green icon or SVG polygon)
+        '[class*="player" i] button svg', '[class*="bottom" i] button svg',
+        'button svg polygon, button [class*="play" i]'
+      ];
+      playSelectors.forEach(sel => {
+        try {
+          document.querySelectorAll(sel).forEach(el => {
+            const btn = el.closest('button, [role="button"]') || el;
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+            if (typeof btn.click === 'function') btn.click();
+          });
+        } catch (e) {}
+      });
+    } catch (e) {}
+  });
+
+  // Direct In-Page Lecture Row Activation (invokes React 17/18 Fiber props and dispatches events in MAIN world)
+  window.addEventListener('CourseVault:Execute_Play_Row', (e) => {
+    if (!e.detail) return;
+    try {
+      const targetOrder = e.detail.order;
+      const targetTitle = (e.detail.title || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
+      const orderRegex = new RegExp(`^\\s*#?\\s*0*${targetOrder}\\b`, 'i');
+      const titleWords = targetTitle.split(/\s+/).filter(w => w.length > 2);
+
+      // Helper to invoke React internal component event handlers directly
+      function invokeReactFiber(domNode) {
+        let curr = domNode;
+        let depth = 0;
+        while (curr && depth < 6) {
+          const keys = Object.keys(curr);
+          for (const k of keys) {
+            if (k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$')) {
+              const props = curr[k];
+              if (props) {
+                if (typeof props.onClick === 'function') {
+                  try { props.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
+                }
+                if (typeof props.onSelect === 'function') {
+                  try { props.onSelect({ target: curr }); } catch(err) {}
+                }
+              }
+            }
+            if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
+              const fiber = curr[k];
+              if (fiber && fiber.memoizedProps) {
+                if (typeof fiber.memoizedProps.onClick === 'function') {
+                  try { fiber.memoizedProps.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
+                }
+              }
+            }
+          }
+          curr = curr.parentElement;
+          depth++;
+        }
+      }
+
+      // Helper to dispatch clean click events
+      function clickNode(node) {
+        if (!node) return;
+        try { node.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch(err) {}
+        const opts = { bubbles: true, cancelable: true, composed: true, view: window };
+        try { node.dispatchEvent(new PointerEvent('pointerdown', opts)); } catch(err) {}
+        try { node.dispatchEvent(new MouseEvent('mousedown', opts)); } catch(err) {}
+        try { node.dispatchEvent(new PointerEvent('pointerup', opts)); } catch(err) {}
+        try { node.dispatchEvent(new MouseEvent('mouseup', opts)); } catch(err) {}
+        try { node.dispatchEvent(new MouseEvent('click', opts)); } catch(err) {}
+        try { if (typeof node.click === 'function') node.click(); } catch(err) {}
+        invokeReactFiber(node);
+      }
+
+      // Search for candidate row
+      let targetRow = document.querySelector(`[data-cv-order="${targetOrder}"]`);
+      if (!targetRow) {
+        const candidates = document.querySelectorAll('li, a, div[class*="item" i], div[class*="lecture" i], div[class*="lesson" i], div[class*="row" i], [role="listitem"]');
+        let bestScore = -1;
+        for (const el of candidates) {
+          if (el.closest('nav, header, footer, script, style')) continue;
+          const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+          if (text.length < 3) continue;
+          let score = 0;
+          if (orderRegex.test(text)) score += 60;
+          if (titleWords.length > 0) {
+            const lower = text.toLowerCase();
+            let matched = 0;
+            for (const w of titleWords) { if (lower.includes(w)) matched++; }
+            if (matched === titleWords.length) score += 80;
+            else if (matched > 0) score += matched * 25;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            targetRow = el;
+          }
+        }
+      }
+
+      if (targetRow) {
+        clickNode(targetRow);
+        // Trigger video play after a brief delay for component mounting
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('CourseVault:Trigger_Main_Play'));
+        }, 300);
+      }
     } catch (e) {}
   });
 
