@@ -456,7 +456,9 @@ let currentBulkBatchInfo = {
   tabId: null,
   origin: '',
   total: 0,
-  processed: 0,
+  scanned: 0,
+  saved: 0,
+  skippedNonVideo: 0,
   currentTitle: '',
   status: 'idle'
 };
@@ -473,7 +475,9 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
     tabId,
     origin,
     total: items.length,
-    processed: 0,
+    scanned: 0,
+    saved: 0,
+    skippedNonVideo: 0,
     currentTitle: '',
     status: 'running'
   };
@@ -487,7 +491,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       await queueManager.addItems(readyToAdd);
       isQueueRunning = true;
       processQueue();
-      currentBulkBatchInfo.processed += readyItems.length;
+      currentBulkBatchInfo.scanned += readyItems.length;
+      currentBulkBatchInfo.saved += readyItems.length;
       try {
         chrome.runtime.sendMessage({
           type: 'BULK_BATCH_PROGRESS',
@@ -513,24 +518,36 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       const existingMedia = tabMediaMap.get(tabId) || [];
       const knownUrls = new Set(existingMedia.map(m => m.url));
 
-      await new Promise((resolve) => {
+      const playRes = await new Promise((resolve) => {
         chrome.tabs.sendMessage(tabId, {
           type: 'PLAY_LECTURE_ROW',
           order: targetItem.order,
           title: targetItem.title
-        }, () => resolve());
+        }, (res) => resolve(res));
       });
+
+      if (playRes && playRes.isNonVideo) {
+        currentBulkBatchInfo.skippedNonVideo++;
+        currentBulkBatchInfo.scanned++;
+        currentBulkBatchInfo.status = 'skipped_non_video';
+        try {
+          chrome.runtime.sendMessage({
+            type: 'BULK_BATCH_PROGRESS',
+            info: { ...currentBulkBatchInfo }
+          });
+        } catch (e) {}
+        continue;
+      }
 
       let capturedStream = null;
       let attempts = 0;
-      const maxAttempts = 15;
+      const maxAttempts = 18;
 
       while (attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
         await new Promise(r => setTimeout(r, 400));
         const currentMedia = tabMediaMap.get(tabId) || [];
-        const newStream = currentMedia.find(m => m.url && !knownUrls.has(m.url)) ||
-          (currentMedia.length > 0 ? currentMedia[currentMedia.length - 1] : null);
+        const newStream = currentMedia.find(m => m.url && !knownUrls.has(m.url));
 
         if (newStream && newStream.url) {
           capturedStream = newStream;
@@ -547,11 +564,14 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         }];
 
         await queueManager.addItems([{ ...targetItem, qualityLabel: quality }]);
+        currentBulkBatchInfo.saved++;
         isQueueRunning = true;
         processQueue();
+      } else {
+        currentBulkBatchInfo.skippedNonVideo++;
       }
 
-      currentBulkBatchInfo.processed++;
+      currentBulkBatchInfo.scanned++;
       currentBulkBatchInfo.status = 'running';
 
       try {
@@ -578,6 +598,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
     console.warn('[ServiceWorker] runBackgroundBulkBatch error:', err);
     currentBulkBatchInfo.status = 'error';
     isBulkBatchActive = false;
+    try {
+      chrome.runtime.sendMessage({
+        type: 'BULK_BATCH_ERROR',
+        error: err.message,
+        info: { ...currentBulkBatchInfo }
+      });
+    } catch (e) {}
+  }
+}
     try {
       chrome.runtime.sendMessage({
         type: 'BULK_BATCH_ERROR',

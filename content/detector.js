@@ -1023,6 +1023,13 @@
       const targetOrder = message.order;
       const targetTitle = (message.title || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
 
+      // Quick filter: If the item title clearly indicates a non-video quiz, practice question, or text reading
+      const isNonVideoTitle = /\b(practice\s*q|quiz|assignment|mcq|test|cheat\s*sheet|reading|notes?|article|problem\s*set)\b/i.test(message.title || '');
+      if (isNonVideoTitle) {
+        sendResponse({ success: false, isNonVideo: true, reason: 'Non-video curriculum item (Quiz / Practice / Reading)' });
+        return true;
+      }
+
       // First, unroll any collapsed chapter/module accordions so hidden rows become accessible
       try {
         const collapsed = document.querySelectorAll('details:not([open]), [aria-expanded="false"]');
@@ -1069,6 +1076,22 @@
         } catch (e) {
           try { targetRow.click(); } catch (e2) {}
         }
+
+        // Programmatically trigger video player playback so modern players begin stream retrieval
+        const triggerVideoPlay = () => {
+          try {
+            const v = document.querySelector('video');
+            if (v) {
+              v.muted = true;
+              v.play().catch(() => {});
+            }
+            const playBtn = document.querySelector('.vjs-big-play-button, [aria-label*="play" i], button.play, .play-btn, .player-poster, [data-action="play"]');
+            if (playBtn) playBtn.click();
+          } catch (e) {}
+        };
+        setTimeout(triggerVideoPlay, 350);
+        setTimeout(triggerVideoPlay, 800);
+
         setTimeout(() => {
           scheduleScan(300);
         }, 500);

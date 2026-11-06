@@ -949,17 +949,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (msg.type === 'BULK_BATCH_PROGRESS') {
       isBulkBatchRunning = true;
       const info = msg.info || {};
-      btnDownloadAllText.textContent = `⏹ Stop Batch (${info.processed || 0}/${info.total || 0})`;
+      const scanned = info.scanned || info.processed || 0;
+      const total = info.total || 0;
+      const saved = info.saved || 0;
+      const skipped = info.skippedNonVideo || 0;
+
+      btnDownloadAllText.textContent = `⏹ Stop Batch (${scanned}/${total} • ${saved} Saved)`;
       if (info.currentTitle) {
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#2563eb';
         document.getElementById('active-dl-title').textContent = info.currentTitle;
-        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Auto-capturing' : 'Queued';
-        const pct = info.total ? Math.round((info.processed / info.total) * 100) : 0;
+        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Auto-capturing' : (info.status === 'skipped_non_video' ? 'Quiz / Text' : 'Queued');
+        const pct = total ? Math.round((scanned / total) * 100) : 0;
         document.getElementById('active-dl-bar').style.width = `${Math.max(5, pct)}%`;
         document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';
         document.getElementById('active-dl-percent').textContent = `${pct}%`;
-        document.getElementById('active-dl-bytes').textContent = `Auto-capturing lesson ${info.processed || 0} of ${info.total || 0}...`;
+        document.getElementById('active-dl-bytes').textContent = `Lesson ${scanned} of ${total} (${saved} saved, ${skipped} non-video skipped)`;
       }
     } else if (msg.type === 'BULK_BATCH_COMPLETED' || msg.type === 'BULK_BATCH_ERROR') {
       isBulkBatchRunning = false;
@@ -1094,7 +1099,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (res && res.isBulkBatchActive) {
       isBulkBatchRunning = true;
       const info = res.info || {};
-      btnDownloadAllText.textContent = `⏹ Stop Batch (${info.processed || 0}/${info.total || 0})`;
+      const scanned = info.scanned || info.processed || 0;
+      const total = info.total || 0;
+      const saved = info.saved || 0;
+      btnDownloadAllText.textContent = `⏹ Stop Batch (${scanned}/${total} • ${saved} Saved)`;
     }
   });
 
