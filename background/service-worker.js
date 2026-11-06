@@ -27,7 +27,7 @@ let runningDownloadsCount = 0;
 let extensionEnabled = true;
 
 let userSettings = {
-  concurrency: 6,
+  concurrency: 3,
   hlsConcurrency: 24,
   chunkSizeMB: 16,
   speedCapMBs: 0,
@@ -375,12 +375,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
+let completedBatchCounter = 0;
+
 /**
  * Ensures the offscreen document is alive
  */
 async function ensureOffscreenDocument() {
-  if (activeOffscreenDocument) return;
-
   if ('getContexts' in chrome.runtime) {
     const contexts = await chrome.runtime.getContexts({
       contextTypes: ['OFFSCREEN_DOCUMENT'],
@@ -391,6 +391,8 @@ async function ensureOffscreenDocument() {
       return;
     }
   }
+
+  activeOffscreenDocument = false;
 
   try {
     await chrome.offscreen.createDocument({
@@ -406,6 +408,21 @@ async function ensureOffscreenDocument() {
       console.warn('Failed to create offscreen document:', err);
     }
   }
+}
+
+/**
+ * Periodically recycles the offscreen document to completely purge OS memory allocations
+ */
+async function recycleOffscreenDocument() {
+  try {
+    if ('getContexts' in chrome.runtime) {
+      const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+      if (contexts.length > 0) {
+        await chrome.offscreen.closeDocument();
+      }
+    }
+  } catch(e) {}
+  activeOffscreenDocument = false;
 }
 
 /**
@@ -740,9 +757,23 @@ async function processQueue() {
       action: 'DOWNLOAD_ITEM',
       item: nextItem,
       settings: userSettings
-    }, (response) => {
+    }, async (response) => {
       inFlightItemIds.delete(nextItem.id);
       runningDownloadsCount = Math.max(0, runningDownloadsCount - 1);
+
+      if (chrome.runtime.lastError) {
+        console.warn('[ServiceWorker] Offscreen communication error, auto-healing document:', chrome.runtime.lastError);
+        activeOffscreenDocument = false;
+        await ensureOffscreenDocument();
+      } else {
+        completedBatchCounter++;
+        // Proactive process recycling: every 15 completed downloads when idle, refresh offscreen renderer to reset RAM to 0
+        if (completedBatchCounter % 15 === 0 && runningDownloadsCount === 0) {
+          await recycleOffscreenDocument();
+          await ensureOffscreenDocument();
+        }
+      }
+
       if (runningDownloadsCount === 0) {
         updatePowerState(false);
       }

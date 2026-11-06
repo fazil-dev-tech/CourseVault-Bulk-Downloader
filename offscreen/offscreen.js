@@ -401,9 +401,28 @@ async function handleDownloadItem(item, settings) {
       checksum: computedChecksum
     });
 
+    // Proactive memory cleanup: immediately dereference huge buffers to allow aggressive GC
+    fileBytes = null;
+    if (dlResult) {
+      if (Array.isArray(dlResult.chunks)) {
+        dlResult.chunks.length = 0;
+        dlResult.chunks = null;
+      }
+      dlResult = null;
+    }
+
     return { verified: true, status: QueueItemStatus.VERIFIED, filename, destinationFolder, downloadId: lastDownloadId };
 
   } catch (err) {
+    fileBytes = null;
+    if (dlResult) {
+      if (Array.isArray(dlResult.chunks)) {
+        dlResult.chunks.length = 0;
+        dlResult.chunks = null;
+      }
+      dlResult = null;
+    }
+
     if (err instanceof NetworkDisconnectedError) {
       console.warn(`[Offscreen] Item ${item.order} paused due to network loss. Preserving chunk progress.`);
       await queueManager.updateItem(item.id, {

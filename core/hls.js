@@ -430,6 +430,9 @@ export async function downloadHLSStream({
     finalBytes = transmuxTSToMP4(finalBytes, totalDurationSec);
   }
 
+  // Immediately clear segment buffers array to free memory before returning
+  segmentBuffers.length = 0;
+
   return {
     bytes: finalBytes,
     totalDurationSec,
