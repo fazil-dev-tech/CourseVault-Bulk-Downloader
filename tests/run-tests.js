@@ -35,6 +35,7 @@ async function runAllTests() {
     await import('./selection-bulk-verification.test.js');
     await import('./message-audit.test.js');
     await import('./disk-commit-and-bulk-download.test.js');
+    await import('./bulk-end-to-end.test.js');
 
     // 2. Integration Tests with Mock In-Memory Fetch
     console.log('\nRunning Integration Tests against Mock Media Streams...');

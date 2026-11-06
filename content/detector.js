@@ -1024,7 +1024,7 @@
       const targetTitle = (message.title || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
 
       // Quick filter: If the item title clearly indicates a non-video quiz, practice question, or text reading
-      const isNonVideoTitle = /\b(practice\s*q|quiz|assignment|mcq|test|cheat\s*sheet|reading|notes?|article|problem\s*set)\b/i.test(message.title || '');
+      const isNonVideoTitle = /\b(practice\s*q(?:s|uestions?)?|quiz(?:zes)?|assignment|mcq|test|cheat\s*sheet|reading|notes?|article|problem\s*set)\b/i.test(message.title || '');
       if (isNonVideoTitle) {
         sendResponse({ success: false, isNonVideo: true, reason: 'Non-video curriculum item (Quiz / Practice / Reading)' });
         return true;
