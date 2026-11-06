@@ -860,7 +860,6 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
     } catch (e) {}
   }
 }
-}
 
 /**
  * Heartbeat cycle to pump queue
