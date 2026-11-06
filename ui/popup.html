@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourseVault Bulk Downloader</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <header class="header">
+      <div class="brand">
+        <div class="logo-icon">CV</div>
+        <div class="brand-text">
+          <h1>CourseVault</h1>
+          <span class="sub">Bulk Video Backup</span>
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="toggle-container" title="Turn Extension ON or OFF">
+          <label class="switch">
+            <input type="checkbox" id="extension-toggle" checked>
+            <span class="slider"></span>
+          </label>
+          <span id="toggle-label" class="toggle-label">ON</span>
+        </div>
+        <button id="btn-open-options" class="icon-btn" title="Options">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Disabled State Banner -->
+    <div id="disabled-banner" class="disabled-banner" style="display: none;">
+      <span class="disabled-icon">⏸</span>
+      <div class="disabled-text">
+        <strong>Extension is Turned OFF</strong>
+        <p>Page scanning, floating badge, and background detection are paused. Flip the switch above to turn ON.</p>
+      </div>
+    </div>
+
+    <div id="popup-main-content">
+      <!-- Status Card -->
+      <div class="status-card">
+        <div class="status-row">
+          <span class="status-label">Detected Platform:</span>
+          <span id="platform-badge" class="badge badge-platform">Scanning...</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">Playlist Items:</span>
+          <span id="items-count-badge" class="badge badge-count">0 found</span>
+        </div>
+        <div class="status-row folder-hint-row">
+          <span class="status-label">Save To:</span>
+          <div class="folder-select-wrap">
+            <span id="folder-status-text" class="folder-hint clickable" title="Click to choose destination folder">Downloads/trms/</span>
+            <button id="btn-popup-folder" class="btn-folder-mini" title="Select custom folder on disk">📁 Change</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Active Download Banner (shown when a video is downloading) -->
+      <div id="active-download-card" class="active-download-card" style="display: none;">
+        <div class="active-dl-header">
+          <span class="pulse-dot"></span>
+          <span id="active-dl-title" class="active-dl-title">Downloading Video...</span>
+          <span id="active-dl-speed" class="active-dl-speed">0.0 MB/s</span>
+          <button id="btn-close-dl-card" class="btn-card-close" title="Dismiss" style="margin-left:auto;background:none;border:none;color:#9ca3af;cursor:pointer;font-size:14px;line-height:1;padding:0 4px;">✕</button>
+        </div>
+        <div class="progress-bar-bg">
+          <div id="active-dl-bar" class="progress-bar-fill" style="width: 0%;"></div>
+        </div>
+        <div class="active-dl-footer">
+          <span id="active-dl-percent">0%</span>
+          <span id="active-dl-bytes">0 MB / 0 MB</span>
+        </div>
+      </div>
+
+      <!-- DRM Alert -->
+      <div id="drm-warning" class="alert alert-warning" style="display: none;">
+        <span class="alert-icon">🛡️</span>
+        <div class="alert-content">
+          <strong>Protected Streams Skipped</strong>
+          <p>DRM stream detected. Original files can be exported from your platform dashboard.</p>
+        </div>
+      </div>
+
+      <!-- Target Quality (Locked to Highest Bitrate) -->
+      <div class="quality-display-group">
+        <span class="quality-display-label">Target Quality:</span>
+        <div class="quality-badge-max">
+          <span class="quality-sparkle">✦</span>
+          <span class="quality-text">Best Available (Highest Bitrate)</span>
+        </div>
+        <input type="hidden" id="quality-select" value="best">
+      </div>
+
+      <!-- Detected Videos List Panel -->
+      <div class="detected-videos-panel">
+        <div class="panel-header">
+          <span class="panel-title">Detected Videos & Lessons</span>
+          <div class="panel-controls">
+            <button id="btn-refresh-scan" class="panel-btn" title="Refresh & re-scan current page">🔄 Refresh</button>
+            <button id="btn-clear-history" class="panel-btn btn-clear-danger" title="Clear detected history and chunks">🗑️ Clear</button>
+          </div>
+        </div>
+
+        <!-- Section 1: Ready to Download (Videos Played / Streams Intercepted) -->
+        <div id="captured-section" class="stream-section" style="display: none;">
+          <div class="section-sub-header">
+            <div class="section-title-wrap">
+              <span class="section-badge-icon">🎥</span>
+              <span class="section-title-text">Ready to Download (<span id="captured-count">0</span>)</span>
+            </div>
+            <div class="section-actions-right">
+              <label class="select-label" title="Select or unselect all ready videos">
+                <input type="checkbox" id="cb-select-all-captured" checked>
+                <span>Select All</span>
+              </label>
+              <button id="btn-download-captured" class="btn-mini-action" title="Download selected intercepted videos">⚡ Download Selected (<span id="captured-selected-count">0</span>)</button>
+            </div>
+          </div>
+          <div id="captured-videos-container" class="captured-videos-container"></div>
+        </div>
+
+        <!-- Section Divider with Margin -->
+        <div id="section-divider" class="section-divider-margin" style="display: none;">
+          <span class="divider-line"></span>
+          <span class="divider-label">📚 Full Course Playlist (<span id="full-playlist-count">0</span>)</span>
+          <span class="divider-line"></span>
+        </div>
+
+        <!-- Section 2: Full Course Playlist -->
+        <div id="playlist-section" class="playlist-section">
+          <div class="playlist-toolbar">
+            <input type="text" id="video-filter-input" class="filter-input" placeholder="Search lessons..." style="display: none;">
+            <div id="playlist-select-bar" class="playlist-select-bar" style="display: none;">
+              <label class="select-label" title="Select or unselect all playlist videos">
+                <input type="checkbox" id="cb-select-all-playlist" checked>
+                <span>Select All (<span id="playlist-selected-count">0</span>/<span id="playlist-total-count">0</span>)</span>
+              </label>
+              <div class="quick-select-links">
+                <button id="btn-select-all-playlist" class="btn-link" type="button" title="Select all lessons">All</button>
+                <span class="link-sep">&bull;</span>
+                <button id="btn-unselect-all-playlist" class="btn-link" type="button" title="Unselect all lessons">None</button>
+              </div>
+            </div>
+          </div>
+          <div id="detected-videos-container" class="detected-videos-container">
+            <div class="empty-state">
+              <span>Play video once or click "Auto-Scroll Playlist" to load all lessons.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="actions-stack">
+        <button id="btn-download-all" class="btn btn-primary">
+          <span class="btn-icon">⚡</span>
+          <span id="btn-download-all-text">Bulk Download Selected</span>
+        </button>
+
+        <button id="btn-download-current" class="btn btn-secondary">
+          <span class="btn-icon">▶</span>
+          Download Current Video
+        </button>
+
+        <button id="btn-auto-scroll" class="btn btn-outline">
+          <span class="btn-icon">📜</span>
+          Auto-Scroll Playlist (Unroll All)
+        </button>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span>Order Preserved &bull; Per-File Verified</span>
+    </footer>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

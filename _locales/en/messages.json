@@ -1,0 +1,63 @@
+{
+  "extensionName": {
+    "message": "CourseVault Bulk Downloader",
+    "description": "Name of the extension"
+  },
+  "extensionDescription": {
+    "message": "High-speed verified bulk video backup for course owners with exact titles and playlist ordering.",
+    "description": "Extension description"
+  },
+  "downloadCurrent": {
+    "message": "Download Current Video",
+    "description": "Button to download current video"
+  },
+  "bulkDownload": {
+    "message": "Bulk Download Playlist",
+    "description": "Button to download entire playlist"
+  },
+  "openDashboard": {
+    "message": "Open Dashboard",
+    "description": "Button to open dashboard"
+  },
+  "platformDetected": {
+    "message": "Platform: $1",
+    "description": "Platform detected banner"
+  },
+  "videosFound": {
+    "message": "$1 videos found",
+    "description": "Video count badge"
+  },
+  "statusVerified": {
+    "message": "Verified",
+    "description": "Verified status badge"
+  },
+  "statusFailed": {
+    "message": "Needs Attention",
+    "description": "Failed status badge"
+  },
+  "statusProtected": {
+    "message": "PROTECTED, skipped",
+    "description": "DRM protected stream skipped badge"
+  },
+  "protectedNotice": {
+    "message": "Export originals from your platform dashboard or ask support for a bulk export.",
+    "description": "DRM protected stream explanatory notice"
+  },
+  "selectDirectory": {
+    "message": "Select Destination Folder",
+    "description": "Button to choose directory"
+  },
+  "retryFailed": {
+    "message": "Retry Failed Only",
+    "description": "Button to retry failed items"
+  },
+  "reverifyFolder": {
+    "message": "Re-verify Folder",
+    "description": "Button to re-verify folder"
+  },
+  "exportReport": {
+    "message": "Export Report",
+    "description": "Button to export CSV or JSON report"
+  }
+}
+

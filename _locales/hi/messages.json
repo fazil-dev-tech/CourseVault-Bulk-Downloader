@@ -1,0 +1,63 @@
+{
+  "extensionName": {
+    "message": "कोर्सवॉल्ट बल्क डाउनलोडर",
+    "description": "Name of the extension in Hindi"
+  },
+  "extensionDescription": {
+    "message": "कोर्स स्वामियों के लिए सटीक शीर्षक और प्लेलिस्ट क्रम के साथ उच्च-गति, सत्यापित वीडियो बैकअप।",
+    "description": "Extension description in Hindi"
+  },
+  "downloadCurrent": {
+    "message": "वर्तमान वीडियो डाउनलोड करें",
+    "description": "Button to download current video in Hindi"
+  },
+  "bulkDownload": {
+    "message": "पूरी प्लेलिस्ट डाउनलोड करें",
+    "description": "Button to download entire playlist in Hindi"
+  },
+  "openDashboard": {
+    "message": "डैशबोर्ड खोलें",
+    "description": "Button to open dashboard in Hindi"
+  },
+  "platformDetected": {
+    "message": "प्लेटफ़ॉर्म: $1",
+    "description": "Platform detected banner in Hindi"
+  },
+  "videosFound": {
+    "message": "$1 वीडियो मिले",
+    "description": "Video count badge in Hindi"
+  },
+  "statusVerified": {
+    "message": "सत्यापित",
+    "description": "Verified status badge in Hindi"
+  },
+  "statusFailed": {
+    "message": "ध्यान देने योग्य",
+    "description": "Failed status badge in Hindi"
+  },
+  "statusProtected": {
+    "message": "संरक्षित (DRM), छोड़ दिया गया",
+    "description": "DRM protected stream skipped badge in Hindi"
+  },
+  "protectedNotice": {
+    "message": "अपने प्लेटफ़ॉर्म डैशबोर्ड से मूल फाइलें निर्यात करें या सहायता टीम से बल्क निर्यात का अनुरोध करें।",
+    "description": "DRM protected stream explanatory notice in Hindi"
+  },
+  "selectDirectory": {
+    "message": "गंतव्य फ़ोल्डर चुनें",
+    "description": "Button to choose directory in Hindi"
+  },
+  "retryFailed": {
+    "message": "केवल असफल को पुनः प्रयास करें",
+    "description": "Button to retry failed items in Hindi"
+  },
+  "reverifyFolder": {
+    "message": "फ़ोल्डर का पुनः सत्यापन करें",
+    "description": "Button to re-verify folder in Hindi"
+  },
+  "exportReport": {
+    "message": "रिपोर्ट निर्यात करें",
+    "description": "Button to export CSV or JSON report in Hindi"
+  }
+}
+

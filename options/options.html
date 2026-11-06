@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourseVault Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="options-container">
+    <header class="options-header">
+      <div class="brand">
+        <div class="logo">CV</div>
+        <div>
+          <h1>CourseVault Settings & Preferences</h1>
+          <p>Configure speed, quality defaults, naming, and verification rules</p>
+        </div>
+      </div>
+    </header>
+
+    <main class="options-main">
+      <!-- Master Extension Power -->
+      <section class="settings-card">
+        <h2>Extension Power Status</h2>
+        <div class="form-row">
+          <div class="form-label">
+            <label for="opt-extension-enabled">CourseVault Active (ON / OFF)</label>
+            <span class="form-hint">Turn extension ON or OFF. When OFF, page scanning, floating badge, and background detection are paused.</span>
+          </div>
+          <input type="checkbox" id="opt-extension-enabled" class="form-checkbox" checked>
+        </div>
+      </section>
+
+      <!-- Quality Section (Locked to Maximum Quality) -->
+      <section class="settings-card">
+        <h2>Quality & Resolution</h2>
+        <div class="form-row">
+          <div class="form-label">
+            <label>Target Quality</label>
+            <span class="form-hint">Locked to maximum line quality and highest available resolution</span>
+          </div>
+          <div style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 6px; color: #38bdf8; font-weight: 600; font-size: 13px;">
+            <span>✦</span>
+            <span>Best Available (Highest Bitrate)</span>
+          </div>
+          <input type="hidden" id="default-quality" value="best">
+          <input type="hidden" id="fallback-rule" value="best">
+        </div>
+      </section>
+
+      <!-- Naming Section -->
+      <section class="settings-card">
+        <h2>File Naming & Formatting</h2>
+        <div class="form-row">
+          <div class="form-label">
+            <label for="pad-numbers">Pad Numbers (001, 002...)</label>
+            <span class="form-hint">Off by default (1 - Title.mp4). Enable for file managers that sort alphabetically.</span>
+          </div>
+          <input type="checkbox" id="pad-numbers" class="form-checkbox">
+        </div>
+
+        <div class="form-row">
+          <div class="form-label">
+            <label for="subfolder-mode">Folder Organization</label>
+            <span class="form-hint">Save files flat or group into subfolders</span>
+          </div>
+          <select id="subfolder-mode" class="form-input">
+            <option value="none">Flat (all videos in chosen folder)</option>
+            <option value="course">Subfolder per Course</option>
+            <option value="section">Subfolder per Course / Section</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <div class="form-label">
+            <label for="max-path-len">Max Filename Length</label>
+            <span class="form-hint">Limits title length to prevent OS path overflow (cut end of title only)</span>
+          </div>
+          <input type="number" id="max-path-len" class="form-input" min="100" max="255" value="240">
+        </div>
+      </section>
+
+      <!-- Bandwidth Section -->
+      <section class="settings-card">
+        <h2>Speed, Concurrency & Bandwidth</h2>
+        <div class="form-row">
+          <div class="form-label">
+            <label for="concurrency">Simultaneous Video Downloads</label>
+            <span class="form-hint">Parallel videos downloading in queue (default 6, range 1 to 16)</span>
+          </div>
+          <input type="number" id="concurrency" class="form-input" min="1" max="16" value="6">
+        </div>
+
+        <div class="form-row">
+          <div class="form-label">
+            <label for="hls-concurrency">HLS Parallel Segment Workers</label>
+            <span class="form-hint">Maximum speed potential: parallel segment workers per stream (default 24, range 8 to 32)</span>
+          </div>
+          <input type="number" id="hls-concurrency" class="form-input" min="8" max="32" value="24">
+        </div>
+
+        <div class="form-row">
+          <div class="form-label">
+            <label for="speed-cap">Speed Cap (MB/s)</label>
+            <span class="form-hint">0 for unlimited bandwidth</span>
+          </div>
+          <input type="number" id="speed-cap" class="form-input" min="0" max="500" value="0">
+        </div>
+
+        <div class="form-row">
+          <div class="form-label">
+            <label for="schedule-enabled">Scheduled Download Window</label>
+            <span class="form-hint">Only run downloads between specific hours (e.g. overnight)</span>
+          </div>
+          <input type="checkbox" id="schedule-enabled" class="form-checkbox">
+        </div>
+
+        <div class="form-row" id="schedule-times-row" style="display: none;">
+          <div class="form-label">
+            <label>Window Start & End</label>
+            <span class="form-hint">24-hour format (e.g. 01:00 to 06:00)</span>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <input type="time" id="schedule-start" class="form-input" value="01:00">
+            <span>to</span>
+            <input type="time" id="schedule-end" class="form-input" value="06:00">
+          </div>
+        </div>
+      </section>
+
+      <!-- Verification Section -->
+      <section class="settings-card">
+        <h2>Integrity & Verification</h2>
+        <div class="form-row">
+          <div class="form-label">
+            <label for="tolerance-sec">Duration Tolerance (Seconds)</label>
+            <span class="form-hint">Allowed deviation between container duration and expected duration</span>
+          </div>
+          <input type="number" id="tolerance-sec" class="form-input" step="0.1" min="0.1" max="10.0" value="1.0">
+        </div>
+
+        <div class="form-row">
+          <div class="form-label">
+            <label for="max-retries">Max Retries Per Chunk/Segment</label>
+            <span class="form-hint">Exponential backoff with jitter</span>
+          </div>
+          <input type="number" id="max-retries" class="form-input" min="1" max="12" value="6">
+        </div>
+      </section>
+
+      <!-- Save Bar -->
+      <div class="save-bar">
+        <span id="save-status" class="save-status"></span>
+        <button id="btn-save-settings" class="btn btn-primary">Save Changes</button>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>
+

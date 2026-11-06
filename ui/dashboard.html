@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourseVault Dashboard - Bulk Queue Manager</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Top Header -->
+    <header class="navbar">
+      <div class="navbar-brand">
+        <div class="logo">CV</div>
+        <div class="brand-info">
+          <h1>CourseVault Bulk Downloader</h1>
+          <span class="version">v1.0.0 &bull; Production Grade MV3</span>
+        </div>
+      </div>
+
+      <div class="storage-picker-card">
+        <div class="dir-info">
+          <span class="dir-label">Save Folder:</span>
+          <span id="target-folder-name" class="dir-path">Default Downloads (Click to select folder)</span>
+        </div>
+        <button id="btn-select-folder" class="btn btn-sm btn-outline">📁 Choose Folder</button>
+      </div>
+
+      <div class="network-indicator" id="network-status-badge">
+        <span class="status-dot online"></span>
+        <span id="network-status-text">Online</span>
+      </div>
+
+      <div class="navbar-actions">
+        <button id="btn-options" class="btn btn-icon" title="Settings">⚙️ Settings</button>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- Metric Cards Grid -->
+      <section class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-title">Total Items</span>
+          <span id="stat-total" class="stat-value">0</span>
+          <span class="stat-sub" id="stat-sub-expected">Playlist frozen</span>
+        </div>
+
+        <div class="stat-card stat-success">
+          <span class="stat-title">Verified</span>
+          <span id="stat-verified" class="stat-value">0</span>
+          <span class="stat-sub" id="stat-verified-pct">0% complete</span>
+        </div>
+
+        <div class="stat-card stat-primary">
+          <span class="stat-title">In Progress</span>
+          <span id="stat-downloading" class="stat-value">0</span>
+          <span class="stat-sub" id="stat-speed">0.0 MB/s</span>
+        </div>
+
+        <div class="stat-card stat-warning">
+          <span class="stat-title">Needs Attention</span>
+          <span id="stat-failed" class="stat-value">0</span>
+          <button id="btn-quick-retry-failed" class="btn-stat-action">Retry Failed</button>
+        </div>
+
+        <div class="stat-card stat-shield">
+          <span class="stat-title">Protected (DRM)</span>
+          <span id="stat-protected" class="stat-value">0</span>
+          <span class="stat-sub">Skipped compliant</span>
+        </div>
+      </section>
+
+      <!-- Live Bandwidth & Throughput Visualizer -->
+      <section class="throughput-section">
+        <div class="throughput-header">
+          <h3>Rolling Throughput</h3>
+          <span id="throughput-indicator" class="live-tag">● LIVE</span>
+        </div>
+        <div class="chart-container">
+          <canvas id="throughput-canvas" width="1000" height="100"></canvas>
+        </div>
+      </section>
+
+      <!-- Action Toolbar -->
+      <section class="toolbar">
+        <div class="toolbar-left">
+          <button id="btn-sync-active-tab" class="btn btn-success" style="background:#059669;color:#fff;border-color:#059669;">⚡ Sync from Course Tab</button>
+          <button id="btn-start-all" class="btn btn-primary">▶ Start Queue</button>
+          <button id="btn-pause-all" class="btn btn-secondary">⏸ Pause</button>
+          <button id="btn-retry-failed" class="btn btn-warning">🔄 Retry Failed Only</button>
+          <button id="btn-reverify-folder" class="btn btn-outline">🔍 Re-verify Folder</button>
+        </div>
+
+        <div class="toolbar-right">
+          <button id="btn-import-urls" class="btn btn-secondary">📥 Import URLs / CSV</button>
+          <button id="btn-export-csv" class="btn btn-outline">📊 Export CSV</button>
+          <button id="btn-export-json" class="btn btn-outline">{ } Export JSON</button>
+          <button id="btn-clear-queue" class="btn btn-danger-outline">🗑 Clear</button>
+        </div>
+      </section>
+
+      <!-- Filter and Selection Bar -->
+      <section class="filter-bar">
+        <div class="filter-tabs">
+          <button class="filter-tab active" data-filter="all">All (<span id="count-filter-all">0</span>)</button>
+          <button class="filter-tab" data-filter="DOWNLOADING">Downloading (<span id="count-filter-dl">0</span>)</button>
+          <button class="filter-tab" data-filter="VERIFIED">Verified (<span id="count-filter-ver">0</span>)</button>
+          <button class="filter-tab" data-filter="FAILED">Needs Attention (<span id="count-filter-fail">0</span>)</button>
+          <button class="filter-tab" data-filter="PROTECTED_SKIPPED">Protected (<span id="count-filter-prot">0</span>)</button>
+        </div>
+
+        <div class="search-selection-controls">
+          <input type="text" id="search-input" placeholder="Search by title..." class="search-input">
+          <div class="selection-tools">
+            <button id="btn-select-all" class="btn btn-xs btn-outline">Select All</button>
+            <button id="btn-select-none" class="btn btn-xs btn-outline">Deselect</button>
+            <button id="btn-select-range-prompt" class="btn btn-xs btn-outline">Select Range...</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Queue Table -->
+      <section class="table-container">
+        <table class="queue-table">
+          <thead>
+            <tr>
+              <th width="40"><input type="checkbox" id="th-check-all"></th>
+              <th width="60">Order</th>
+              <th>Original Title</th>
+              <th width="140">Quality</th>
+              <th width="200">Progress</th>
+              <th width="120">Duration (Exp / Act)</th>
+              <th width="140">Status</th>
+              <th width="100">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="queue-tbody">
+            <!-- Dynamically populated rows -->
+            <tr>
+              <td colspan="8" class="empty-state">No items in queue. Load a course page or click "Import URLs / CSV" above.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <!-- Import Modal -->
+    <div id="import-modal" class="modal" style="display: none;">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h3>Import Course URLs / Playlist CSV</h3>
+          <button id="btn-close-modal" class="btn-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-desc">Paste one URL per line (optional format: <code>Title | https://...</code>) or paste raw CSV (<code>title,url</code>):</p>
+          <textarea id="import-textarea" rows="10" placeholder="1 - Intro | https://example.com/video1.mp4&#10;2 - Setup | https://example.com/video2.m3u8"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-cancel-import" class="btn btn-secondary">Cancel</button>
+          <button id="btn-confirm-import" class="btn btn-primary">Add to Queue</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Deep Re-Verification Audit Modal -->
+    <div id="reverify-modal" class="modal" style="display: none;">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-header">
+          <div>
+            <h3>🔍 Deep Folder Integrity Audit & Re-Verification</h3>
+            <p class="modal-sub">Scans local disk for sequence gaps, container health, duration accuracy, and truncation</p>
+          </div>
+          <button id="btn-close-reverify-modal" class="btn-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <!-- Scanning Progress Bar -->
+          <div id="reverify-scan-progress" class="reverify-progress-box">
+            <div class="reverify-status-label">
+              <span id="reverify-status-text">Scanning directory...</span>
+              <span id="reverify-count-text">0 / 0</span>
+            </div>
+            <div class="progress-track">
+              <div id="reverify-progress-bar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Audit Summary Metrics -->
+          <div class="audit-summary-grid">
+            <div class="audit-card audit-sound">
+              <span class="audit-title">Sound & Verified</span>
+              <span id="audit-sound-count" class="audit-val">0</span>
+            </div>
+            <div class="audit-card audit-missing">
+              <span class="audit-title">Missing Sequence Gaps</span>
+              <span id="audit-missing-count" class="audit-val">0</span>
+            </div>
+            <div class="audit-card audit-truncated">
+              <span class="audit-title">Truncated Streams</span>
+              <span id="audit-truncated-count" class="audit-val">0</span>
+            </div>
+            <div class="audit-card audit-duration">
+              <span class="audit-title">Duration Mismatch</span>
+              <span id="audit-duration-count" class="audit-val">0</span>
+            </div>
+            <div class="audit-card audit-part">
+              <span class="audit-title">Incomplete .part Files</span>
+              <span id="audit-part-count" class="audit-val">0</span>
+            </div>
+          </div>
+
+          <!-- Missing Sequence Orders Banner if gaps detected -->
+          <div id="missing-orders-alert" class="alert alert-warning" style="display: none;">
+            <strong>Missing Sequence Numbers:</strong>
+            <span id="missing-orders-list">None</span>
+          </div>
+
+          <!-- Audit Results Table -->
+          <div class="audit-table-wrap">
+            <table class="queue-table">
+              <thead>
+                <tr>
+                  <th width="50">#</th>
+                  <th>File Name on Disk</th>
+                  <th width="100">Size</th>
+                  <th width="120">Duration (Exp / Act)</th>
+                  <th width="110">Resolution</th>
+                  <th width="140">Verdict</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-close-audit" class="btn btn-secondary">Close</button>
+          <button id="btn-auto-repair" class="btn btn-warning" style="display: none;">⚡ 1-Click Auto-Repair (Re-download Broken & Missing)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="dashboard.js"></script>
+</body>
+</html>
+

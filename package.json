@@ -1,0 +1,21 @@
+{
+  "name": "coursevault-bulk-downloader",
+  "version": "1.0.0",
+  "description": "Chrome Extension (Manifest V3) for high-speed, verified bulk video course backups with exact playlist ordering.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run-tests.js",
+    "generate-icons": "node assets/generate_icons.js"
+  },
+  "keywords": [
+    "chrome-extension",
+    "manifest-v3",
+    "bulk-downloader",
+    "hls",
+    "dash",
+    "video-backup"
+  ],
+  "author": "CourseVault",
+  "license": "MIT"
+}
+
