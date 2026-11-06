@@ -401,6 +401,10 @@
               const session = formatSessionTitle(rawOrder, text);
               if (session && session.title) {
                 sequenceCount++;
+                try {
+                  row.setAttribute('data-cv-order', String(session.order));
+                  row.setAttribute('data-cv-title', session.title.toLowerCase());
+                } catch (e) {}
                 const link = row.tagName === 'A' ? row.href : (row.querySelector('a')?.href || window.location.href);
 
                 candidateItems.push({
@@ -1039,28 +1043,31 @@
         });
       } catch (e) {}
 
-      // Search candidate rows on the page to trigger playback
-      const candidateRows = document.querySelectorAll('div, li, a, tr');
-      let targetRow = null;
+      // First, try exact matching via tagged data-cv-order attribute
+      let targetRow = document.querySelector(`[data-cv-order="${targetOrder}"]`);
 
-      const universalRowRegex = /^\s*(?:(?:Lecture|Lesson|Session|Class|Day|Part|Chapter|Module|Item|Video)\s*)?#?\s*0*(\d{1,4})[\s.\-–:–|]+(\S.+)$/i;
+      if (!targetRow) {
+        // Search candidate rows on the page to trigger playback
+        const candidateRows = document.querySelectorAll('li, tr, [role="listitem"], [class*="item" i], [class*="lecture" i], [class*="lesson" i], div, a');
+        const universalRowRegex = /^\s*(?:(?:Lecture|Lesson|Session|Class|Day|Part|Chapter|Module|Item|Video)\s*)?#?\s*0*(\d{1,4})[\s.\-–:–|]+(\S.+)$/i;
 
-      for (const row of candidateRows) {
-        if (row.closest('nav, header, footer, [aria-label*="note" i]')) continue;
-        const text = extractCleanRowTitle(row);
-        if (!text) continue;
+        for (const row of candidateRows) {
+          if (row.closest('nav, header, footer, [aria-label*="note" i]')) continue;
+          const text = extractCleanRowTitle(row);
+          if (!text) continue;
 
-        const match = universalRowRegex.exec(text);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          const name = match[2].trim().toLowerCase();
-          if (num === targetOrder || (targetTitle && (name === targetTitle || name.includes(targetTitle) || targetTitle.includes(name)))) {
+          const match = universalRowRegex.exec(text);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            const name = match[2].trim().toLowerCase();
+            if (num === targetOrder || (targetTitle && (name === targetTitle || name.includes(targetTitle) || targetTitle.includes(name)))) {
+              targetRow = row;
+              break;
+            }
+          } else if (targetTitle && text.toLowerCase().includes(targetTitle)) {
             targetRow = row;
             break;
           }
-        } else if (targetTitle && text.toLowerCase().includes(targetTitle)) {
-          targetRow = row;
-          break;
         }
       }
 
@@ -1069,13 +1076,18 @@
           targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
         } catch (e) {}
 
-        const clickTarget = targetRow.querySelector('button, [role="button"], a, svg') || targetRow;
-        try {
-          clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-          clickTarget.click();
-        } catch (e) {
-          try { targetRow.click(); } catch (e2) {}
-        }
+        const clickTarget = targetRow.querySelector('button, [role="button"], a, svg, [class*="title" i], [class*="link" i]') || targetRow;
+        
+        // Dispatch full pointer and mouse interaction chain for React/Vue SPA compatibility
+        const mouseEvents = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+        mouseEvents.forEach(evt => {
+          try {
+            clickTarget.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));
+          } catch (e) {}
+        });
+
+        try { clickTarget.click(); } catch (e) {}
+        try { targetRow.click(); } catch (e2) {}
 
         // Programmatically trigger video player playback so modern players begin stream retrieval
         const triggerVideoPlay = () => {
@@ -1089,14 +1101,29 @@
             if (playBtn) playBtn.click();
           } catch (e) {}
         };
-        setTimeout(triggerVideoPlay, 350);
-        setTimeout(triggerVideoPlay, 800);
+        triggerVideoPlay();
+        setTimeout(triggerVideoPlay, 300);
+        setTimeout(triggerVideoPlay, 600);
 
         setTimeout(() => {
-          scheduleScan(300);
+          let directSource = null;
+          let qualityLabel = 'Stream HD';
+          try {
+            const v = document.querySelector('video');
+            if (v && (v.currentSrc || v.src)) {
+              const src = v.currentSrc || v.src;
+              if (src && src.startsWith('http') && !isChunkOrSegment(src)) {
+                directSource = src;
+                if (v.videoHeight) qualityLabel = `${v.videoHeight}p`;
+              }
+            }
+          } catch (e) {}
+
+          scheduleScan(250);
+          sendResponse({ success: true, clicked: true, directSource, qualityLabel });
         }, 500);
-        sendResponse({ success: true, clicked: true });
-        return true;
+
+        return true; // Async response
       }
 
       sendResponse({ success: false, reason: 'Row not found' });

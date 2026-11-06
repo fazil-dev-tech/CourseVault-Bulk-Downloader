@@ -45,6 +45,7 @@ const tabTitleMap = new Map(); // tabId -> string (page/video title)
 const inFlightItemIds = new Set(); // item IDs currently active in offscreen worker to prevent duplicate concurrent runs
 const clearedTabs = new Set(); // tabs where user clicked [Clear] - silences background sniffer until refresh/navigation
 const pendingDownloads = new Map(); // downloadUrl -> targetPath (e.g. "trms/01 Orientation Recording.mp4")
+const lastCapturedMediaMap = new Map(); // tabId -> { url, kind, qualityLabel, timestamp }
 
 // Guaranteed target folder preservation via Chrome's official onDeterminingFilename event
 if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
@@ -204,22 +205,33 @@ function registerMediaUrl(url, tabId, initiator, headers = null) {
     const kind = isHls ? 'hls' : isDash ? 'dash' : 'file';
 
     if (tabId >= 0) {
+      lastCapturedMediaMap.set(tabId, {
+        url: cleanUrl,
+        kind,
+        qualityLabel: isHls ? 'HLS Video' : isDash ? 'DASH Video' : 'Original (MP4)',
+        timestamp: Date.now()
+      });
+
       let list = tabMediaMap.get(tabId) || [];
       const titlePrefix = tabTitleMap.get(tabId) || 'Course Video';
 
-      // Check if this stream is from the same video host/path as an existing HLS stream
+      // Check if this stream is a sub-variant of an existing HLS stream (same directory path on the same host)
       if (isHls && list.some(m => m.kind === 'hls')) {
         try {
           const uNew = new URL(cleanUrl);
-          const sameHostHls = list.find(m => {
-            try { return m.kind === 'hls' && new URL(m.url).host === uNew.host; } catch(e) { return false; }
+          const newDir = uNew.pathname.substring(0, uNew.pathname.lastIndexOf('/'));
+          const sameStreamVariant = list.find(m => {
+            try {
+              const uOld = new URL(m.url);
+              const oldDir = uOld.pathname.substring(0, uOld.pathname.lastIndexOf('/'));
+              return m.kind === 'hls' && uOld.host === uNew.host && oldDir === newDir;
+            } catch(e) { return false; }
           });
-          if (sameHostHls) {
+          if (sameStreamVariant) {
             // If incoming URL is master or playlist, upgrade the URL
             if (cleanUrl.includes('master') || cleanUrl.includes('playlist')) {
-              sameHostHls.url = cleanUrl;
+              sameStreamVariant.url = cleanUrl;
             }
-            // Do not duplicate entries or create "(Part 2)" for sub-variants of the same video
             return;
           }
         } catch (e) {}
@@ -230,11 +242,19 @@ function registerMediaUrl(url, tabId, initiator, headers = null) {
       const existingMasterIdx = list.findIndex(m => m.kind === 'hls' && m.url.includes('master.m3u8'));
 
       if (isHls && !isMaster && existingMasterIdx >= 0) {
-        // Master already registered, skip sub-variant duplicate
-        return;
+        // Master already registered, check if this variant belongs to the same master directory
+        try {
+          const uNew = new URL(cleanUrl);
+          const newDir = uNew.pathname.substring(0, uNew.pathname.lastIndexOf('/'));
+          const masterUrl = new URL(list[existingMasterIdx].url);
+          const masterDir = masterUrl.pathname.substring(0, masterUrl.pathname.lastIndexOf('/'));
+          if (uNew.host === masterUrl.host && newDir === masterDir) {
+            return;
+          }
+        } catch (e) {}
       }
 
-      // Check if we already have this stream (by normalized path)
+      // Check if we already have this exact stream (by normalized path)
       const existingItem = list.find(m => getNormalizedStreamKey(m.url) === normKey);
       if (existingItem) {
         // Just refresh the URL with the latest query tokens without duplicating entries
@@ -242,25 +262,28 @@ function registerMediaUrl(url, tabId, initiator, headers = null) {
         return;
       }
 
-      // If a master arrives, purge sub-variants from the same domain
+      // If a master arrives, purge sub-variants from the same directory
       if (isMaster) {
-        list = list.filter(m => m.kind !== 'hls' || m.url.includes('master.m3u8'));
+        try {
+          const uNew = new URL(cleanUrl);
+          const newDir = uNew.pathname.substring(0, uNew.pathname.lastIndexOf('/'));
+          list = list.filter(m => {
+            try {
+              const uOld = new URL(m.url);
+              const oldDir = uOld.pathname.substring(0, uOld.pathname.lastIndexOf('/'));
+              return !(m.kind === 'hls' && uOld.host === uNew.host && oldDir === newDir && !m.url.includes('master.m3u8'));
+            } catch (e) { return true; }
+          });
+        } catch (e) {}
       }
 
-      // If list already has a video stream and titlePrefix is generic or matches, update the primary stream instead of creating duplicate (Part 2)
-      if (list.length > 0 && (titlePrefix === 'Course Video' || list[0].title === titlePrefix)) {
-        list[0].url = cleanUrl;
-        list[0].kind = kind;
-        list[0].title = titlePrefix;
-      } else {
-        list.push({
-          url: cleanUrl,
-          kind,
-          qualityLabel: isHls ? 'HLS Video' : isDash ? 'DASH Video' : 'Original (MP4)',
-          pageUrl: initiator || '',
-          title: list.length === 0 ? titlePrefix : `${titlePrefix} (Part ${list.length + 1})`
-        });
-      }
+      list.push({
+        url: cleanUrl,
+        kind,
+        qualityLabel: isHls ? 'HLS Video' : isDash ? 'DASH Video' : 'Original (MP4)',
+        pageUrl: initiator || '',
+        title: list.length === 0 ? titlePrefix : `${titlePrefix} (Part ${list.length + 1})`
+      });
 
       tabMediaMap.set(tabId, list);
       try {
@@ -517,6 +540,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
 
       const existingMedia = tabMediaMap.get(tabId) || [];
       const knownUrls = new Set(existingMedia.map(m => m.url));
+      const startCaptureTimestamp = Date.now();
 
       const playRes = await new Promise((resolve) => {
         chrome.tabs.sendMessage(tabId, {
@@ -539,16 +563,33 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         continue;
       }
 
+      // Check if playRes already detected direct video source on the page
       let capturedStream = null;
-      let attempts = 0;
-      const maxAttempts = 18;
+      if (playRes && playRes.directSource && playRes.directSource.startsWith('http')) {
+        capturedStream = {
+          url: playRes.directSource,
+          kind: playRes.directSource.includes('.m3u8') ? 'hls' : playRes.directSource.includes('.mpd') ? 'dash' : 'file',
+          qualityLabel: playRes.qualityLabel || 'Stream HD'
+        };
+      }
 
-      while (attempts < maxAttempts && isBulkBatchActive) {
+      let attempts = 0;
+      const maxAttempts = 20;
+
+      while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
-        await new Promise(r => setTimeout(r, 400));
+        await new Promise(r => setTimeout(r, 350));
+
+        // 1. Check if network sniffer captured any stream for this tab since play started
+        const latestCaptured = lastCapturedMediaMap.get(tabId);
+        if (latestCaptured && latestCaptured.timestamp >= startCaptureTimestamp - 200 && latestCaptured.url && !knownUrls.has(latestCaptured.url)) {
+          capturedStream = latestCaptured;
+          break;
+        }
+
+        // 2. Check tabMediaMap for any newly added stream
         const currentMedia = tabMediaMap.get(tabId) || [];
         const newStream = currentMedia.find(m => m.url && !knownUrls.has(m.url));
-
         if (newStream && newStream.url) {
           capturedStream = newStream;
           break;
