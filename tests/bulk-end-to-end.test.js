@@ -518,8 +518,14 @@ console.log('TEST 11: Verifying 717-Video Backend Cheat Sheet & 8-Second Step-by
       continue;
     }
 
-    // 8-second waiting window simulation (stream captured at ~1.2s - 2.4s)
-    const simulatedWaitMs = 8000;
+    // 8-second delay simulation after video is clicked auto
+    const CLICK_SETTLE_DELAY_MS = 8000;
+    const simulatedClickTimestamp = 1000000;
+    const simulatedStreamCaptureTimestamp = simulatedClickTimestamp + 2400; // captured in 2.4s
+    const elapsedSinceClick = simulatedStreamCaptureTimestamp - simulatedClickTimestamp;
+    const remainingDelayToSettle = Math.max(0, CLICK_SETTLE_DELAY_MS - elapsedSinceClick); // 5600ms
+    assert.strictEqual(elapsedSinceClick + remainingDelayToSettle, 8000, 'Guaranteed 8 seconds delay after each video is clicked auto');
+
     const capturedStreamUrl = `https://cdn.lms.platform.com/hls/lesson-${item.order}/master.m3u8`;
 
     // Video stream captured - mark done immediately

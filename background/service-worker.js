@@ -857,6 +857,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       const knownUrls = new Set(existingMedia.map(m => m.url));
       lastCapturedMediaMap.delete(tabId); // Fresh state for this lesson capture
       const startCaptureTimestamp = Date.now();
+      const videoClickTimestamp = Date.now();
+      const CLICK_SETTLE_DELAY_MS = 8000; // Guaranteed 8 seconds delay after video is clicked auto
 
       // Trigger via isolated world message
       const playRes = await new Promise((resolve) => {
@@ -973,6 +975,14 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         entry.status = 'timeout';
         bulkCheatSheet.timeoutCount = bulkCheatSheet.items.filter(it => it.status === 'timeout').length;
         await saveCheatSheet();
+      }
+
+      // Explicit 8 seconds delay after video is clicked auto
+      // Allows the player to fully buffer, stabilize, and prevents rate-limiting / race conditions
+      const elapsedSinceClick = Date.now() - videoClickTimestamp;
+      if (elapsedSinceClick < CLICK_SETTLE_DELAY_MS && isBulkBatchActive) {
+        const remainingDelay = CLICK_SETTLE_DELAY_MS - elapsedSinceClick;
+        await new Promise(r => setTimeout(r, remainingDelay));
       }
 
       currentBulkBatchInfo.scanned++;
