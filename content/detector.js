@@ -1285,16 +1285,8 @@
           }));
         } catch (e) {}
 
-        // Check if element or parent has an anchor link differing from current URL
-        if (anchorEl && anchorEl.href && anchorEl.href.startsWith('http') && !anchorEl.href.includes('#') && anchorEl.href !== window.location.href) {
-          setTimeout(() => {
-            try {
-              if (window.location.href !== anchorEl.href) {
-                window.location.href = anchorEl.href;
-              }
-            } catch(e) {}
-          }, 600);
-        }
+        // Note: We avoid forcing window.location.href to preserve SPA client-side routing
+        // and keep extension content script connection alive without page tear-down.
 
         // Immediate play trigger
         triggerAllPlayersPlay();

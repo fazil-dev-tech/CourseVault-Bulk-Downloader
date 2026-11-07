@@ -144,10 +144,14 @@ function isChunkOrSegment(url, headers = null) {
   return false;
 }
 
-// Normalizes stream URLs for deduplication (strips dynamic timestamp tokens)
+// Normalizes stream URLs for deduplication (strips dynamic timestamp tokens while preserving video IDs)
 function getNormalizedStreamKey(rawUrl) {
   try {
     const u = new URL(rawUrl);
+    const videoId = u.searchParams.get('v') || u.searchParams.get('id') || u.searchParams.get('video_id') || u.searchParams.get('videoId') || u.searchParams.get('lesson') || u.searchParams.get('lecture');
+    if (videoId) {
+      return `${u.origin}${u.pathname}?v=${videoId}`;
+    }
     return `${u.origin}${u.pathname}`;
   } catch (e) {
     return (rawUrl || '').split('?')[0].split('#')[0];
@@ -215,46 +219,7 @@ function registerMediaUrl(url, tabId, initiator, headers = null) {
       let list = tabMediaMap.get(tabId) || [];
       const titlePrefix = tabTitleMap.get(tabId) || 'Course Video';
 
-      // Check if this stream is a sub-variant of an existing HLS stream (same directory path on the same host)
-      if (isHls && list.some(m => m.kind === 'hls')) {
-        try {
-          const uNew = new URL(cleanUrl);
-          const newDir = uNew.pathname.substring(0, uNew.pathname.lastIndexOf('/'));
-          const sameStreamVariant = list.find(m => {
-            try {
-              const uOld = new URL(m.url);
-              const oldDir = uOld.pathname.substring(0, uOld.pathname.lastIndexOf('/'));
-              return m.kind === 'hls' && uOld.host === uNew.host && oldDir === newDir;
-            } catch(e) { return false; }
-          });
-          if (sameStreamVariant) {
-            // If incoming URL is master or playlist, upgrade the URL
-            if (cleanUrl.includes('master') || cleanUrl.includes('playlist')) {
-              sameStreamVariant.url = cleanUrl;
-            }
-            return;
-          }
-        } catch (e) {}
-      }
-
-      // Check if this is master.m3u8
-      const isMaster = cleanUrl.includes('master.m3u8');
-      const existingMasterIdx = list.findIndex(m => m.kind === 'hls' && m.url.includes('master.m3u8'));
-
-      if (isHls && !isMaster && existingMasterIdx >= 0) {
-        // Master already registered, check if this variant belongs to the same master directory
-        try {
-          const uNew = new URL(cleanUrl);
-          const newDir = uNew.pathname.substring(0, uNew.pathname.lastIndexOf('/'));
-          const masterUrl = new URL(list[existingMasterIdx].url);
-          const masterDir = masterUrl.pathname.substring(0, masterUrl.pathname.lastIndexOf('/'));
-          if (uNew.host === masterUrl.host && newDir === masterDir) {
-            return;
-          }
-        } catch (e) {}
-      }
-
-      // Check if we already have this exact stream (by normalized path)
+      // Check if this stream is already registered (by normalized stream key)
       const existingItem = list.find(m => getNormalizedStreamKey(m.url) === normKey);
       if (existingItem) {
         // Just refresh the URL with the latest query tokens without duplicating entries
@@ -505,6 +470,96 @@ let currentBulkBatchInfo = {
 };
 
 /**
+ * Master Cheat Sheet for Bulk Playlists (e.g. 717 videos with title and state).
+ * Created and maintained in the backend service worker, persisting across reboots
+ * and guaranteeing every single video is tracked, clicked, waited on, and marked done.
+ */
+let bulkCheatSheet = {
+  courseTitle: '',
+  origin: '',
+  total: 0,
+  doneCount: 0,
+  skippedCount: 0,
+  timeoutCount: 0,
+  items: [],
+  updatedAt: Date.now()
+};
+
+async function loadPersistedCheatSheet() {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      const data = await chrome.storage.local.get(['CourseVault_CheatSheet']);
+      if (data && data.CourseVault_CheatSheet && Array.isArray(data.CourseVault_CheatSheet.items)) {
+        bulkCheatSheet = data.CourseVault_CheatSheet;
+      }
+    }
+  } catch (e) {}
+}
+
+async function saveCheatSheet() {
+  try {
+    bulkCheatSheet.updatedAt = Date.now();
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      await chrome.storage.local.set({ CourseVault_CheatSheet: bulkCheatSheet });
+    }
+  } catch (e) {}
+}
+
+// Load persisted cheat sheet on service worker startup
+loadPersistedCheatSheet();
+
+function initializeOrSyncCheatSheet(items, courseTitle = '', origin = '') {
+  if (!Array.isArray(items) || items.length === 0) return bulkCheatSheet;
+
+  const existingMap = new Map();
+  if (bulkCheatSheet && Array.isArray(bulkCheatSheet.items)) {
+    for (const it of bulkCheatSheet.items) {
+      const key = `${it.order || ''}_${(it.title || '').trim().toLowerCase()}`;
+      existingMap.set(key, it);
+    }
+  }
+
+  const newItems = items.map((it, idx) => {
+    const order = it.order || (idx + 1);
+    const title = it.title || `Lesson ${order}`;
+    const key = `${order}_${title.trim().toLowerCase()}`;
+    const prev = existingMap.get(key);
+
+    const hasSources = it.sources && it.sources.some(s => s.url && !s.url.startsWith('blob:'));
+    const initialStatus = prev ? prev.status : (hasSources ? 'done' : 'pending');
+
+    return {
+      index: idx + 1,
+      order: order,
+      title: title,
+      pageUrl: it.pageUrl || '',
+      status: initialStatus, // 'pending' | 'in_progress' | 'done' | 'skipped_non_video' | 'timeout'
+      streamUrl: prev?.streamUrl || (hasSources ? it.sources[0].url : null),
+      capturedAt: prev?.capturedAt || (hasSources ? Date.now() : null),
+      downloadId: prev?.downloadId || null
+    };
+  });
+
+  const doneCount = newItems.filter(i => i.status === 'done').length;
+  const skippedCount = newItems.filter(i => i.status === 'skipped_non_video').length;
+  const timeoutCount = newItems.filter(i => i.status === 'timeout').length;
+
+  bulkCheatSheet = {
+    courseTitle: courseTitle || bulkCheatSheet.courseTitle || '',
+    origin: origin || bulkCheatSheet.origin || '',
+    total: newItems.length,
+    doneCount,
+    skippedCount,
+    timeoutCount,
+    items: newItems,
+    updatedAt: Date.now()
+  };
+
+  saveCheatSheet();
+  return bulkCheatSheet;
+}
+
+/**
  * Activates and plays a lecture row directly inside the webpage's MAIN world context.
  * Directly invokes React 17/18 Fiber props and dispatches events across frames.
  */
@@ -667,6 +722,8 @@ async function activateLectureInMainWorld(tabId, order, title, pageUrl) {
 /**
  * Executes full background bulk batch across playlist lessons,
  * auto-activating lectures on the page and queuing them seamlessly.
+ * Employs a master backend Cheat Sheet (e.g. 717 items) where each video
+ * is triggered, monitored with an 8-second wait window, and immediately marked DONE.
  */
 async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
   if (!Array.isArray(items) || items.length === 0) return;
@@ -684,6 +741,9 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
     status: 'running'
   };
 
+  // Pre-initialize or synchronize master backend cheat sheet (e.g. 717 videos with title)
+  initializeOrSyncCheatSheet(items, currentBulkBatchInfo.currentTitle || '', origin);
+
   try {
     const readyItems = items.filter(it => it.sources && it.sources.some(s => s.url && !s.url.startsWith('blob:')));
     const pendingItems = items.filter(it => !it.sources || !it.sources.some(s => s.url && !s.url.startsWith('blob:')));
@@ -695,10 +755,32 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       processQueue();
       currentBulkBatchInfo.scanned += readyItems.length;
       currentBulkBatchInfo.saved += readyItems.length;
+
+      // Mark ready items as 'done' in backend cheat sheet
+      for (const r of readyItems) {
+        const entry = bulkCheatSheet.items.find(it => it.order === r.order && it.title === r.title);
+        if (entry) {
+          entry.status = 'done';
+          entry.streamUrl = r.sources[0]?.url || null;
+          entry.capturedAt = Date.now();
+        }
+      }
+      bulkCheatSheet.doneCount = bulkCheatSheet.items.filter(it => it.status === 'done').length;
+      await saveCheatSheet();
+
       try {
         chrome.runtime.sendMessage({
           type: 'BULK_BATCH_PROGRESS',
-          info: { ...currentBulkBatchInfo }
+          info: {
+            ...currentBulkBatchInfo,
+            cheatSheet: {
+              total: bulkCheatSheet.total,
+              doneCount: bulkCheatSheet.doneCount,
+              skippedCount: bulkCheatSheet.skippedCount,
+              timeoutCount: bulkCheatSheet.timeoutCount,
+              currentTitle: currentBulkBatchInfo.currentTitle
+            }
+          }
         });
       } catch (e) {}
     }
@@ -707,29 +789,63 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       if (!isBulkBatchActive) break;
 
       const targetItem = pendingItems[i];
+      const entry = bulkCheatSheet.items.find(it => it.order === targetItem.order && it.title === targetItem.title) || {
+        index: i + 1,
+        title: targetItem.title || `Lesson ${targetItem.order}`,
+        status: 'pending'
+      };
+
       currentBulkBatchInfo.currentTitle = targetItem.title || `Lesson ${targetItem.order}`;
       currentBulkBatchInfo.status = 'capturing';
+      entry.status = 'in_progress';
+      await saveCheatSheet();
 
       try {
         chrome.runtime.sendMessage({
           type: 'BULK_BATCH_PROGRESS',
-          info: { ...currentBulkBatchInfo }
+          info: {
+            ...currentBulkBatchInfo,
+            cheatSheet: {
+              total: bulkCheatSheet.total,
+              doneCount: bulkCheatSheet.doneCount,
+              skippedCount: bulkCheatSheet.skippedCount,
+              timeoutCount: bulkCheatSheet.timeoutCount,
+              currentIndex: entry.index,
+              currentTitle: entry.title
+            }
+          }
         });
       } catch (e) {}
 
-      // If the item already has a verified stream URL, enqueue immediately
+      // If the item already has a verified stream URL, enqueue immediately and mark done
       if (targetItem.sources && targetItem.sources.length > 0 && targetItem.sources[0]?.url && targetItem.sources[0].url.startsWith('http')) {
         await queueManager.addItems([{ ...targetItem, qualityLabel: quality }]);
         currentBulkBatchInfo.saved++;
         currentBulkBatchInfo.scanned++;
         currentBulkBatchInfo.status = 'running';
+        entry.status = 'done';
+        entry.streamUrl = targetItem.sources[0].url;
+        entry.capturedAt = Date.now();
+        bulkCheatSheet.doneCount = bulkCheatSheet.items.filter(it => it.status === 'done').length;
+        await saveCheatSheet();
+
         isQueueRunning = true;
         processQueue();
 
         try {
           chrome.runtime.sendMessage({
             type: 'BULK_BATCH_PROGRESS',
-            info: { ...currentBulkBatchInfo }
+            info: {
+              ...currentBulkBatchInfo,
+              cheatSheet: {
+                total: bulkCheatSheet.total,
+                doneCount: bulkCheatSheet.doneCount,
+                skippedCount: bulkCheatSheet.skippedCount,
+                timeoutCount: bulkCheatSheet.timeoutCount,
+                currentIndex: entry.index,
+                currentTitle: entry.title
+              }
+            }
           });
         } catch (e) {}
 
@@ -739,6 +855,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
 
       const existingMedia = tabMediaMap.get(tabId) || [];
       const knownUrls = new Set(existingMedia.map(m => m.url));
+      lastCapturedMediaMap.delete(tabId); // Fresh state for this lesson capture
       const startCaptureTimestamp = Date.now();
 
       // Trigger via isolated world message
@@ -759,10 +876,24 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         currentBulkBatchInfo.skippedNonVideo++;
         currentBulkBatchInfo.scanned++;
         currentBulkBatchInfo.status = 'skipped_non_video';
+        entry.status = 'skipped_non_video';
+        bulkCheatSheet.skippedCount = bulkCheatSheet.items.filter(it => it.status === 'skipped_non_video').length;
+        await saveCheatSheet();
+
         try {
           chrome.runtime.sendMessage({
             type: 'BULK_BATCH_PROGRESS',
-            info: { ...currentBulkBatchInfo }
+            info: {
+              ...currentBulkBatchInfo,
+              cheatSheet: {
+                total: bulkCheatSheet.total,
+                doneCount: bulkCheatSheet.doneCount,
+                skippedCount: bulkCheatSheet.skippedCount,
+                timeoutCount: bulkCheatSheet.timeoutCount,
+                currentIndex: entry.index,
+                currentTitle: entry.title
+              }
+            }
           });
         } catch (e) {}
         continue;
@@ -779,7 +910,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      const maxAttempts = 35; // Up to ~14 seconds for stream manifest generation & lazy loading
+      // 8-second waiting window per video (20 attempts * 400ms = 8.0s)
+      const maxAttempts = 20;
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
@@ -790,7 +922,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
           try {
             chrome.tabs.sendMessage(tabId, { type: 'TRIGGER_ACTIVE_PLAYER_PLAY' }, () => {});
           } catch (e) {}
-          if (attempts === 3 || attempts === 6) {
+          if (attempts === 3 || attempts === 6 || attempts === 9 || attempts === 12) {
             activateLectureInMainWorld(tabId, targetItem.order, targetItem.title, targetItem.pageUrl).catch(() => {});
           }
         }
@@ -826,12 +958,21 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
 
         await queueManager.addItems([{ ...targetItem, qualityLabel: quality }]);
         currentBulkBatchInfo.saved++;
+        entry.status = 'done';
+        entry.streamUrl = capturedStream.url;
+        entry.capturedAt = Date.now();
+        bulkCheatSheet.doneCount = bulkCheatSheet.items.filter(it => it.status === 'done').length;
+        await saveCheatSheet();
+
         isQueueRunning = true;
         processQueue();
       } else {
-        // Capture timed out for this item - never mislabel real videos as skippedNonVideo!
-        console.warn(`[ServiceWorker] Stream capture timed out for lesson "${targetItem.title}"`);
+        // Capture timed out after 8 seconds - mark in cheat sheet so it is never lost
+        console.warn(`[ServiceWorker] Stream capture timed out (8s window) for lesson "${targetItem.title}"`);
         currentBulkBatchInfo.failedCapture = (currentBulkBatchInfo.failedCapture || 0) + 1;
+        entry.status = 'timeout';
+        bulkCheatSheet.timeoutCount = bulkCheatSheet.items.filter(it => it.status === 'timeout').length;
+        await saveCheatSheet();
       }
 
       currentBulkBatchInfo.scanned++;
@@ -840,20 +981,40 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       try {
         chrome.runtime.sendMessage({
           type: 'BULK_BATCH_PROGRESS',
-          info: { ...currentBulkBatchInfo }
+          info: {
+            ...currentBulkBatchInfo,
+            cheatSheet: {
+              total: bulkCheatSheet.total,
+              doneCount: bulkCheatSheet.doneCount,
+              skippedCount: bulkCheatSheet.skippedCount,
+              timeoutCount: bulkCheatSheet.timeoutCount,
+              currentIndex: entry.index,
+              currentTitle: entry.title
+            }
+          }
         });
       } catch (e) {}
 
-      await new Promise(r => setTimeout(r, 500));
+      // Brief settling delay before advancing to next video in cheat sheet
+      await new Promise(r => setTimeout(r, 400));
     }
 
     currentBulkBatchInfo.status = isBulkBatchActive ? 'completed' : 'stopped';
     isBulkBatchActive = false;
+    await saveCheatSheet();
 
     try {
       chrome.runtime.sendMessage({
         type: 'BULK_BATCH_COMPLETED',
-        info: { ...currentBulkBatchInfo }
+        info: {
+          ...currentBulkBatchInfo,
+          cheatSheet: {
+            total: bulkCheatSheet.total,
+            doneCount: bulkCheatSheet.doneCount,
+            skippedCount: bulkCheatSheet.skippedCount,
+            timeoutCount: bulkCheatSheet.timeoutCount
+          }
+        }
       });
     } catch (e) {}
 
@@ -1057,8 +1218,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'GET_BULK_BATCH_STATUS': {
       sendResponse({
         isBulkBatchActive,
-        info: { ...currentBulkBatchInfo }
+        info: { ...currentBulkBatchInfo },
+        cheatSheet: bulkCheatSheet
       });
+      break;
+    }
+
+    case 'SYNC_CHEATSHEET_ITEMS': {
+      const sheet = initializeOrSyncCheatSheet(message.items, message.courseTitle, message.origin);
+      sendResponse({ success: true, total: sheet.total, doneCount: sheet.doneCount });
+      break;
+    }
+
+    case 'GET_BULK_CHEATSHEET': {
+      sendResponse({
+        success: true,
+        cheatSheet: bulkCheatSheet,
+        isBulkBatchActive,
+        currentBulkBatchInfo
+      });
+      break;
+    }
+
+    case 'CLEAR_BULK_CHEATSHEET': {
+      bulkCheatSheet = {
+        courseTitle: '',
+        origin: '',
+        total: 0,
+        doneCount: 0,
+        skippedCount: 0,
+        timeoutCount: 0,
+        items: [],
+        updatedAt: Date.now()
+      };
+      saveCheatSheet();
+      sendResponse({ success: true });
       break;
     }
 

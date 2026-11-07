@@ -356,6 +356,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       domItems = res.items || [];
       updateDisplayItems();
+
+      // Pre-create and synchronize master backend cheat sheet (e.g. 717 items with title)
+      if (domItems.length > 0) {
+        chrome.runtime.sendMessage({
+          type: 'SYNC_CHEATSHEET_ITEMS',
+          items: domItems,
+          courseTitle: res.pageTitle || document.title,
+          origin: currentTabUrl ? new URL(currentTabUrl).origin : ''
+        }, () => {});
+      }
     }
 
     // Refresh & Re-scan Button (Explicitly re-scans the page for active video & curriculum)
@@ -1020,23 +1030,24 @@ document.addEventListener('DOMContentLoaded', async () => {
       isBulkBatchRunning = true;
       updateFolderLockUI(true);
       const info = msg.info || {};
+      const sheet = info.cheatSheet;
       const scanned = info.scanned || info.processed || 0;
-      const total = info.total || 0;
-      const saved = info.saved || 0;
-      const skipped = info.skippedNonVideo || 0;
-      const failed = info.failedCapture || 0;
+      const total = info.total || sheet?.total || 0;
+      const saved = sheet?.doneCount ?? (info.saved || 0);
+      const skipped = sheet?.skippedCount ?? (info.skippedNonVideo || 0);
+      const failed = sheet?.timeoutCount ?? (info.failedCapture || 0);
 
-      btnDownloadAllText.textContent = `⏹ Stop Batch (${scanned}/${total} • ${saved} Saved)`;
+      btnDownloadAllText.textContent = `⏹ Stop Batch (${scanned}/${total} • ${saved} Done)`;
       if (info.currentTitle) {
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#2563eb';
         document.getElementById('active-dl-title').textContent = info.currentTitle;
-        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Auto-capturing' : (info.status === 'skipped_non_video' ? 'Quiz / Text' : 'Queued');
+        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (8s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
         const pct = total ? Math.round((scanned / total) * 100) : 0;
         document.getElementById('active-dl-bar').style.width = `${Math.max(5, pct)}%`;
         document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';
         document.getElementById('active-dl-percent').textContent = `${pct}%`;
-        let batchStatusDetails = `Lesson ${scanned} of ${total} (${saved} saved`;
+        let batchStatusDetails = `Cheat Sheet: ${scanned} of ${total} • ${saved} done`;
         if (skipped > 0) batchStatusDetails += `, ${skipped} non-video`;
         if (failed > 0) batchStatusDetails += `, ${failed} timeout`;
         batchStatusDetails += ')';
@@ -1215,10 +1226,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       isBulkBatchRunning = true;
       updateFolderLockUI(true);
       const info = res.info || {};
+      const sheet = res.cheatSheet;
       const scanned = info.scanned || info.processed || 0;
-      const total = info.total || 0;
-      const saved = info.saved || 0;
-      btnDownloadAllText.textContent = `⏹ Stop Batch (${scanned}/${total} • ${saved} Saved)`;
+      const total = info.total || sheet?.total || 0;
+      const saved = sheet?.doneCount ?? (info.saved || 0);
+      btnDownloadAllText.textContent = `⏹ Stop Batch (${scanned}/${total} • ${saved} Done)`;
     }
   });
 
