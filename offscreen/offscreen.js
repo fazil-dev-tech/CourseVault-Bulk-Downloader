@@ -342,6 +342,7 @@ async function handleDownloadItem(item, settings) {
 
     // Primary Fallback: Request background service worker to save via native chrome.downloads
     let lastDownloadId = null;
+    let downloadResult = null;
     if (!diskCommitted && fileBytes) {
       usedDownloadsFallback = true;
       const mime = filename.endsWith('.mp4') ? 'video/mp4' : filename.endsWith('.webm') ? 'video/webm' : 'application/octet-stream';
@@ -351,7 +352,6 @@ async function handleDownloadItem(item, settings) {
       const targetFolder = (rawTargetFolder || 'trms').replace(/^[\\\/]+|[\\\/]+$/g, '').trim();
       const downloadPath = targetFolder ? `${targetFolder}/${filename}` : filename;
 
-      let downloadResult = null;
       await new Promise((resolve) => {
         chrome.runtime.sendMessage({
           type: 'TRIGGER_CHROME_DOWNLOAD',
