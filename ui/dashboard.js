@@ -4,7 +4,7 @@
 
 import { QueueManager, QueueItemStatus } from '../core/queue.js';
 import { generateCSVReport, generateJSONReport, downloadReportFile } from '../core/report.js';
-import { pickTargetDirectory, getDirectoryHandle, verifyDownloadedFile, getTargetFolderName } from '../core/storage.js';
+import { pickTargetDirectory, getDirectoryHandle, verifyDownloadedFile, getTargetFolderName, getCustomTargetFolder, setCustomTargetFolder } from '../core/storage.js';
 import { FolderVerifier } from '../core/folder-verifier.js';
 
 const queueManager = new QueueManager();
@@ -104,20 +104,22 @@ function setupUI() {
 
 function updateDashboardFolderLock() {
   const btnSelect = document.getElementById('btn-select-folder');
-  if (!btnSelect) return;
+  const btnCustom = document.getElementById('btn-custom-folder');
   chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
-    if (res && res.isLocked) {
-      btnSelect.disabled = true;
-      btnSelect.style.cursor = 'not-allowed';
-      btnSelect.style.opacity = '0.6';
-      btnSelect.title = '🔒 Destination folder is locked while downloads are active';
-      btnSelect.innerHTML = '🔒 Locked';
-    } else {
+    const isLocked = res && res.isLocked;
+    if (btnSelect) {
       btnSelect.disabled = false;
       btnSelect.style.cursor = 'pointer';
       btnSelect.style.opacity = '1';
-      btnSelect.title = 'Choose destination folder';
-      btnSelect.innerHTML = '📂 Choose Folder';
+      btnSelect.title = isLocked ? 'Browse folder on disk (Downloads active - applies to upcoming items)' : 'Browse and pick folder on disk';
+      btnSelect.innerHTML = '📁 Browse';
+    }
+    if (btnCustom) {
+      btnCustom.disabled = false;
+      btnCustom.style.cursor = 'pointer';
+      btnCustom.style.opacity = '1';
+      btnCustom.title = isLocked ? 'Set custom destination path (Downloads active - applies to upcoming items)' : 'Set custom destination path';
+      btnCustom.innerHTML = '✏️ Custom Path';
     }
   });
 }
@@ -151,7 +153,12 @@ function updateNetworkBadge(isOnline) {
  * Sets up button and control event listeners
  */
 function setupEventListeners() {
-  document.getElementById('btn-select-folder').addEventListener('click', handleSelectFolder);
+  const btnSelect = document.getElementById('btn-select-folder');
+  if (btnSelect) btnSelect.addEventListener('click', handleSelectFolder);
+  const btnCustom = document.getElementById('btn-custom-folder');
+  if (btnCustom) btnCustom.addEventListener('click', handleCustomFolderPrompt);
+  const targetFolderEl = document.getElementById('target-folder-name');
+  if (targetFolderEl) targetFolderEl.addEventListener('click', handleCustomFolderPrompt);
   document.getElementById('btn-start-all').addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'START_QUEUE' });
   });
@@ -262,6 +269,7 @@ async function handleSyncFromActiveTab() {
  */
 async function refreshDirectoryState() {
   const folderNameEl = document.getElementById('target-folder-name');
+  if (!folderNameEl) return;
   try {
     const handle = await getDirectoryHandle('default');
     if (handle && handle.name) {
@@ -273,9 +281,21 @@ async function refreshDirectoryState() {
   } catch (err) {}
 
   try {
+    const customPath = await getCustomTargetFolder();
+    if (customPath) {
+      const cleanPath = customPath.replace(/^[\\\/]+|[\\\/]+$/g, '');
+      const display = /^[a-zA-Z]:/.test(cleanPath) ? cleanPath : `D:\\${cleanPath}`;
+      folderNameEl.textContent = `📁 ${display}`;
+      folderNameEl.style.color = '#34d399';
+      folderNameEl.title = `Target destination path: ${display}`;
+      return;
+    }
+  } catch (err) {}
+
+  try {
     const savedName = await getTargetFolderName();
     const folderName = (savedName && savedName !== 'CourseVault' && savedName !== 'trms') ? savedName : 'COURSES';
-    folderNameEl.textContent = `📁 D:\\${folderName} (Target Download Path)`;
+    folderNameEl.textContent = `📁 D:\\${folderName}`;
     folderNameEl.style.color = '#34d399';
     folderNameEl.title = `Direct download destination: D:\\${folderName}`;
   } catch (err) {
@@ -289,14 +309,59 @@ async function refreshDirectoryState() {
  */
 async function handleSelectFolder() {
   try {
-    const handle = await pickTargetDirectory();
+    const lockStatus = await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
+        if (chrome.runtime.lastError || !res) resolve({ isLocked: false });
+        else resolve(res);
+      });
+    });
+    if (lockStatus && lockStatus.isLocked && lockStatus.activeDownloads > 0) {
+      const proceed = confirm('Downloads are currently in progress. Changing the destination folder will apply to upcoming downloads. Continue?');
+      if (!proceed) return;
+    }
+  } catch (e) {}
+
+  try {
+    const handle = await pickTargetDirectory(true);
     if (handle) {
       await refreshDirectoryState();
     }
   } catch (err) {
     if (err.name !== 'AbortError') {
-      alert(`Directory selection error: ${err.message}`);
+      const fallback = prompt(`Directory selection error: ${err.message}\n\nEnter custom folder or drive path directly (e.g., D:\\COURSES):`, 'D:\\COURSES');
+      if (fallback !== null && fallback.trim() !== '') {
+        await setCustomTargetFolder(fallback.trim());
+        await refreshDirectoryState();
+      }
     }
+  }
+}
+
+/**
+ * Handles entering custom directory string
+ */
+async function handleCustomFolderPrompt() {
+  try {
+    const lockStatus = await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
+        if (chrome.runtime.lastError || !res) resolve({ isLocked: false });
+        else resolve(res);
+      });
+    });
+    if (lockStatus && lockStatus.isLocked && lockStatus.activeDownloads > 0) {
+      const proceed = confirm('Downloads are currently in progress. Changing the destination path will apply to upcoming downloads. Continue?');
+      if (!proceed) return;
+    }
+  } catch (e) {}
+
+  const current = await getCustomTargetFolder();
+  const input = prompt(
+    'Enter custom destination folder or drive path (e.g., D:\\COURSES or D:\\MyVideos):',
+    current || 'D:\\COURSES'
+  );
+  if (input !== null && input.trim() !== '') {
+    await setCustomTargetFolder(input.trim());
+    await refreshDirectoryState();
   }
 }
 

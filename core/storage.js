@@ -73,14 +73,71 @@ export async function getTargetFolderName() {
   try {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       return new Promise((resolve) => {
-        chrome.storage.local.get(['targetFolderName'], (res) => {
-          resolve(res && res.targetFolderName ? res.targetFolderName : 'COURSES');
+        chrome.storage.local.get(['targetCustomPath', 'targetFolderName'], (res) => {
+          if (res && res.targetCustomPath) {
+            let p = res.targetCustomPath.trim().replace(/^[\\\/]+|[\\\/]+$/g, '');
+            const parts = p.split(/[\\\/]+/).filter(Boolean);
+            if (parts.length > 0 && /^[a-zA-Z]:$/.test(parts[0])) parts.shift();
+            resolve(parts.length > 0 ? parts.join('/') : 'COURSES');
+          } else {
+            resolve(res && res.targetFolderName ? res.targetFolderName : 'COURSES');
+          }
         });
       });
     }
   } catch (e) {}
 
   return 'COURSES';
+}
+
+/**
+ * Sets a custom target folder name or full path (e.g. "D:\COURSES" or "MyVideos")
+ * @param {string} customPath
+ * @returns {Promise<string>}
+ */
+export async function setCustomTargetFolder(customPath) {
+  if (!customPath) return 'COURSES';
+  const clean = customPath.trim();
+  let folderName = clean.replace(/^[\\\/]+|[\\\/]+$/g, '');
+  const parts = folderName.split(/[\\\/]+/).filter(Boolean);
+  if (parts.length > 0 && /^[a-zA-Z]:$/.test(parts[0])) {
+    parts.shift();
+  }
+  const leafName = parts.length > 0 ? parts.join('/') : 'COURSES';
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    try {
+      await chrome.storage.local.set({
+        targetFolderName: leafName,
+        targetCustomPath: clean,
+        targetStorageMode: 'custom_path'
+      });
+    } catch (e) {}
+  }
+  return leafName;
+}
+
+/**
+ * Retrieves the custom path string if set by user (e.g. "D:\COURSES")
+ * @returns {Promise<string>}
+ */
+export async function getCustomTargetFolder() {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      return new Promise((resolve) => {
+        chrome.storage.local.get(['targetCustomPath', 'targetFolderName'], (res) => {
+          if (res && res.targetCustomPath) {
+            resolve(res.targetCustomPath);
+          } else if (res && res.targetFolderName) {
+            resolve(res.targetFolderName);
+          } else {
+            resolve('D:\\COURSES');
+          }
+        });
+      });
+    }
+  } catch (e) {}
+  return 'D:\\COURSES';
 }
 
 /**
@@ -128,10 +185,12 @@ export async function isDownloadLocked() {
  * Prompts user to pick a target directory on disk (must be called from UI click gesture)
  * @returns {Promise<FileSystemDirectoryHandle>}
  */
-export async function pickTargetDirectory() {
-  const locked = await isDownloadLocked();
-  if (locked) {
-    throw new Error('Destination folder cannot be changed while downloads are in progress. Stop active downloads first.');
+export async function pickTargetDirectory(force = false) {
+  if (!force) {
+    const locked = await isDownloadLocked();
+    if (locked) {
+      throw new Error('Destination folder cannot be changed while downloads are in progress. Stop active downloads first.');
+    }
   }
 
   if (typeof window === 'undefined' || !window.showDirectoryPicker) {

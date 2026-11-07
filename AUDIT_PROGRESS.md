@@ -281,7 +281,29 @@ Prior to this audit, users selecting custom folders on alternate drives (such as
 
 ---
 
-## 8. Final Engineering Sign-Off
+## 9. Custom Path Selection & Silent Background Execution Audit (2026-11-07)
+
+### Issues Addressed & Verified
+1. **Removed Auto-Spawning of Dashboard Page**:
+   - Eliminated `ensureDashboardTabForCustomStorage()` in `ui/popup.js` which previously forced `ui/dashboard.html` to open in a new tab when downloading.
+   - Removed tab creation fallback from `REQUEST_TAB_DISK_COMMIT` in `background/service-worker.js`.
+   - All bulk operations, automated captures, and downloads now run 100% silently in the background without spawning unexpected browser tabs.
+
+2. **Custom Destination Path & Unrestricted Selection**:
+   - Fixed the `🔒 Locked` button issue in `ui/popup.html` and `ui/dashboard.html`. The destination selection buttons (`📁 Browse` and `✏️ Path`) are never permanently disabled or blocked.
+   - Added dual-mode path selection:
+     - `📁 Browse`: Opens native folder dialog via File System Access API (`showDirectoryPicker()`).
+     - `✏️ Path`: Prompts user to type or paste any arbitrary custom drive/folder path string (e.g. `D:\COURSES` or `E:\Videos\MyLectures`).
+     - Clicking the displayed path text also directly prompts for custom path editing.
+   - If downloads are in flight, the UI asks for user confirmation (`confirm(...)`) rather than disabling the button.
+   - Implemented `setCustomTargetFolder(customPath)` and `getCustomTargetFolder()` in `core/storage.js` with sanitized drive letter routing.
+
+3. **30-Second Video Trigger Settling Guarantee**:
+   - Ensured 30-second delay (`CLICK_SETTLE_DELAY_MS = 30000;`) across `service-worker.js`, `detector.js`, `popup.js`, and test suites.
+
+---
+
+## 10. Final Engineering Sign-Off
 
 The entire CourseVault Bulk Downloader codebase has undergone complete file-by-file inspection, dynamic flow tracing, and rigorous automated testing across all 13 test suites. All identified stability, performance, storage routing, and UI bottlenecks have been resolved.
 

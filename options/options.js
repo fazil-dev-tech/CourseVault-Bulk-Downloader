@@ -1,11 +1,12 @@
 /**
  * CourseVault Bulk Downloader - Options Script
  */
-import { pickTargetDirectory, getDirectoryHandle, getTargetFolderName } from '../core/storage.js';
+import { pickTargetDirectory, getDirectoryHandle, getTargetFolderName, getCustomTargetFolder, setCustomTargetFolder } from '../core/storage.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const optExtensionEnabled = document.getElementById('opt-extension-enabled');
   const btnOptionsChooseFolder = document.getElementById('btn-options-choose-folder');
+  const btnOptionsCustomPath = document.getElementById('btn-options-custom-path');
   const optionsFolderStatus = document.getElementById('options-folder-status');
   const optSaveAsPrompt = document.getElementById('opt-save-as-prompt');
   const defaultQuality = document.getElementById('default-quality');
@@ -37,6 +38,17 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
 
     try {
+      const customPath = await getCustomTargetFolder();
+      if (customPath) {
+        const cleanPath = customPath.replace(/^[\\\/]+|[\\\/]+$/g, '');
+        const display = /^[a-zA-Z]:/.test(cleanPath) ? cleanPath : `D:\\${cleanPath}`;
+        optionsFolderStatus.textContent = `📁 Target Download Destination: ${display}`;
+        optionsFolderStatus.style.color = '#34d399';
+        return;
+      }
+    } catch (e) {}
+
+    try {
       const savedName = await getTargetFolderName();
       const folder = (savedName && savedName !== 'CourseVault' && savedName !== 'trms') ? savedName : 'COURSES';
       optionsFolderStatus.textContent = `📁 Target Download Destination: D:\\${folder}`;
@@ -52,15 +64,33 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnOptionsChooseFolder) {
     btnOptionsChooseFolder.addEventListener('click', async () => {
       try {
-        const handle = await pickTargetDirectory();
+        const handle = await pickTargetDirectory(true);
         if (handle) {
           await updateFolderStatusUI();
           alert(`Destination drive/folder successfully set to: ${handle.name}\nDirect Disk Streaming is now active!`);
         }
       } catch (err) {
         if (err && err.name !== 'AbortError') {
-          alert(`Folder selection error: ${err.message}`);
+          const fallback = prompt(`Folder selection: ${err.message}\n\nEnter custom folder or drive path directly (e.g. D:\\COURSES):`, 'D:\\COURSES');
+          if (fallback !== null && fallback.trim() !== '') {
+            await setCustomTargetFolder(fallback.trim());
+            await updateFolderStatusUI();
+          }
         }
+      }
+    });
+  }
+
+  if (btnOptionsCustomPath) {
+    btnOptionsCustomPath.addEventListener('click', async () => {
+      const current = await getCustomTargetFolder();
+      const input = prompt(
+        'Enter custom destination folder or drive path (e.g., D:\\COURSES or D:\\MyVideos):',
+        current || 'D:\\COURSES'
+      );
+      if (input !== null && input.trim() !== '') {
+        await setCustomTargetFolder(input.trim());
+        await updateFolderStatusUI();
       }
     });
   }

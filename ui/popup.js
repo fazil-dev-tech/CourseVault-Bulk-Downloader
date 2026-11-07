@@ -4,7 +4,7 @@
 
 import { QueueManager, QueueItemStatus } from '../core/queue.js';
 import { findAdapter } from '../adapters/index.js';
-import { getDirectoryHandle, pickTargetDirectory, getTargetFolderName } from '../core/storage.js';
+import { getDirectoryHandle, pickTargetDirectory, getTargetFolderName, getCustomTargetFolder, setCustomTargetFolder } from '../core/storage.js';
 
 const queueManager = new QueueManager();
 let currentItems = [];
@@ -71,9 +71,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const dirHandle = await getDirectoryHandle('default');
       if (dirHandle && dirHandle.name) {
-        folderStatusText.textContent = `📁 [Direct Disk] D:\\${dirHandle.name}/`;
+        folderStatusText.textContent = `📁 [Disk] D:\\${dirHandle.name}/`;
         folderStatusText.style.color = '#34d399';
         folderStatusText.title = `Direct disk streaming enabled to selected folder: D:\\${dirHandle.name}`;
+        return;
+      }
+    } catch (e) { }
+
+    try {
+      const customPath = await getCustomTargetFolder();
+      if (customPath) {
+        const cleanPath = customPath.replace(/^[\\\/]+|[\\\/]+$/g, '');
+        const display = /^[a-zA-Z]:/.test(cleanPath) ? cleanPath : `D:\\${cleanPath}`;
+        folderStatusText.textContent = `📁 ${display}/`;
+        folderStatusText.style.color = '#34d399';
+        folderStatusText.title = `Target destination path: ${display}`;
         return;
       }
     } catch (e) { }
@@ -96,29 +108,26 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function updateFolderLockUI(isLocked) {
     if (btnPopupFolder) {
-      btnPopupFolder.disabled = isLocked;
-      if (isLocked) {
-        btnPopupFolder.classList.add('locked');
-      } else {
-        btnPopupFolder.classList.remove('locked');
-      }
-      btnPopupFolder.style.opacity = isLocked ? '0.6' : '1';
-      btnPopupFolder.style.cursor = isLocked ? 'not-allowed' : 'pointer';
-      btnPopupFolder.title = isLocked ? '🔒 Destination path is locked while downloads are active' : 'Select custom folder on disk';
-      btnPopupFolder.innerHTML = isLocked ? '🔒 Locked' : '📁 Change';
+      btnPopupFolder.disabled = false;
+      btnPopupFolder.classList.remove('locked');
+      btnPopupFolder.style.opacity = '1';
+      btnPopupFolder.style.cursor = 'pointer';
+      btnPopupFolder.title = isLocked ? 'Browse folder on disk (Downloads active - applies to upcoming items)' : 'Browse and pick folder on disk';
+      btnPopupFolder.innerHTML = '📁 Browse';
+    }
+    const btnCustomPath = document.getElementById('btn-popup-custom-path');
+    if (btnCustomPath) {
+      btnCustomPath.disabled = false;
+      btnCustomPath.classList.remove('locked');
+      btnCustomPath.style.opacity = '1';
+      btnCustomPath.style.cursor = 'pointer';
+      btnCustomPath.title = isLocked ? 'Set custom destination path (Downloads active - applies to upcoming items)' : 'Set custom destination path';
     }
     if (folderStatusText) {
-      if (isLocked) {
-        folderStatusText.classList.remove('clickable');
-        folderStatusText.classList.add('locked');
-        folderStatusText.style.cursor = 'not-allowed';
-        folderStatusText.title = '🔒 Destination path is locked while downloads are active';
-      } else {
-        folderStatusText.classList.remove('locked');
-        folderStatusText.classList.add('clickable');
-        folderStatusText.style.cursor = 'pointer';
-        folderStatusText.title = 'Click to choose destination folder';
-      }
+      folderStatusText.classList.remove('locked');
+      folderStatusText.classList.add('clickable');
+      folderStatusText.style.cursor = 'pointer';
+      folderStatusText.title = isLocked ? 'Click to edit custom destination path (Downloads active)' : 'Click to edit custom destination path';
     }
   }
 
@@ -131,12 +140,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // Pick destination folder directly from popup (strictly locked during downloads)
+  // Pick destination folder directly from popup via folder browser
   async function handlePickFolder() {
-    if (isBulkBatchRunning || isAnyDownloadActive) {
-      alert('Cannot change destination folder while downloads are in progress. Stop active downloads first.');
-      return;
-    }
     try {
       const lockStatus = await new Promise((resolve) => {
         chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
@@ -144,27 +149,58 @@ document.addEventListener('DOMContentLoaded', async () => {
           else resolve(res);
         });
       });
-      if (lockStatus && lockStatus.isLocked) {
-        updateFolderLockUI(true);
-        alert('Cannot change destination folder while downloads are in progress. Stop active downloads first.');
-        return;
+      if (lockStatus && lockStatus.isLocked && lockStatus.activeDownloads > 0) {
+        const proceed = confirm('Downloads are currently in progress. Changing the destination folder will apply to upcoming downloads. Continue?');
+        if (!proceed) return;
       }
     } catch (e) {}
 
     try {
-      const handle = await pickTargetDirectory();
+      const handle = await pickTargetDirectory(true);
       if (handle) {
         await refreshFolderDisplay();
       }
     } catch (err) {
       if (err && err.name !== 'AbortError') {
-        alert(`Folder selection: ${err.message}`);
+        const fallback = prompt(`Folder browser error: ${err.message}\n\nEnter custom folder or drive path directly (e.g., D:\\COURSES):`, 'D:\\COURSES');
+        if (fallback !== null && fallback.trim() !== '') {
+          await setCustomTargetFolder(fallback.trim());
+          await refreshFolderDisplay();
+        }
       }
     }
   }
 
+  // Enter/edit custom path directly (e.g. D:\COURSES, E:\Videos)
+  async function handleCustomPathPrompt() {
+    try {
+      const lockStatus = await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'CHECK_DOWNLOAD_LOCK' }, (res) => {
+          if (chrome.runtime.lastError || !res) resolve({ isLocked: false });
+          else resolve(res);
+        });
+      });
+      if (lockStatus && lockStatus.isLocked && lockStatus.activeDownloads > 0) {
+        const proceed = confirm('Downloads are currently in progress. Changing the destination path will apply to upcoming downloads. Continue?');
+        if (!proceed) return;
+      }
+    } catch (e) {}
+
+    const current = await getCustomTargetFolder();
+    const input = prompt(
+      'Enter custom destination folder or drive path (e.g., D:\\COURSES or D:\\MyVideos):',
+      current || 'D:\\COURSES'
+    );
+    if (input !== null && input.trim() !== '') {
+      await setCustomTargetFolder(input.trim());
+      await refreshFolderDisplay();
+    }
+  }
+
   if (btnPopupFolder) btnPopupFolder.addEventListener('click', handlePickFolder);
-  if (folderStatusText) folderStatusText.addEventListener('click', handlePickFolder);
+  const btnPopupCustom = document.getElementById('btn-popup-custom-path');
+  if (btnPopupCustom) btnPopupCustom.addEventListener('click', handleCustomPathPrompt);
+  if (folderStatusText) folderStatusText.addEventListener('click', handleCustomPathPrompt);
 
   // Load ON / OFF state
   chrome.storage.local.get(['extensionEnabled'], (res) => {
@@ -802,20 +838,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  async function ensureDashboardTabForCustomStorage() {
-    try {
-      const dirHandle = await getDirectoryHandle('default');
-      if (dirHandle) {
-        const dashboardUrl = chrome.runtime.getURL('ui/dashboard.html');
-        chrome.tabs.query({ url: `${dashboardUrl}*` }, (dTabs) => {
-          if (!dTabs || dTabs.length === 0) {
-            chrome.tabs.create({ url: dashboardUrl, active: true });
-          }
-        });
-      }
-    } catch (e) {}
-  }
-
   // Handle Download Selected Ready Videos (Top Section)
   if (btnDownloadCaptured) {
     btnDownloadCaptured.addEventListener('click', async () => {
@@ -826,8 +848,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         alert('Please select at least one ready video to download.');
         return;
       }
-
-      await ensureDashboardTabForCustomStorage();
 
       activeDlCard.style.display = 'flex';
       activeDlCard.style.borderColor = '#2563eb';
@@ -983,9 +1003,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';
     document.getElementById('active-dl-percent').textContent = '0%';
     document.getElementById('active-dl-bytes').textContent = `Starting bulk download of ${selectedItems.length} items...`;
-
-    // Ensure Dashboard tab is available in background to assist direct disk streaming to custom drive
-    await ensureDashboardTabForCustomStorage();
 
     // Hand off execution completely to the persistent background service worker
     chrome.runtime.sendMessage({

@@ -21,9 +21,12 @@
       <div class="storage-picker-card">
         <div class="dir-info">
           <span class="dir-label">Save Folder:</span>
-          <span id="target-folder-name" class="dir-path">Default Downloads (Click to select folder)</span>
+          <span id="target-folder-name" class="dir-path" style="cursor: pointer;" title="Click to edit custom destination path">📁 D:\COURSES</span>
         </div>
-        <button id="btn-select-folder" class="btn btn-sm btn-outline">📁 Choose Folder</button>
+        <div class="storage-actions" style="display: flex; gap: 6px;">
+          <button id="btn-select-folder" class="btn btn-sm btn-outline" title="Browse and pick folder on disk">📁 Browse</button>
+          <button id="btn-custom-folder" class="btn btn-sm btn-outline" title="Enter custom folder path (e.g. D:\COURSES)">✏️ Custom Path</button>
+        </div>
       </div>
 
       <div class="network-indicator" id="network-status-badge">

@@ -1103,6 +1103,10 @@ async function processQueue() {
 
       if (runningDownloadsCount === 0) {
         updatePowerState(false);
+        const remaining = await queueManager.getNextQueuedItem(inFlightItemIds);
+        if (!remaining) {
+          isQueueRunning = false;
+        }
       }
       // Re-trigger pump
       processQueue();
@@ -1147,19 +1151,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'REQUEST_TAB_DISK_COMMIT': {
-      // Direct disk streaming via active extension tab (writes directly to user's selected drive D:\ or custom path)
+      // Direct disk streaming via active extension tab (only if tab is already open by user, never auto-spawned)
       (async () => {
         try {
           const dashboardUrl = chrome.runtime.getURL('ui/dashboard.html');
           let tabs = await chrome.tabs.query({ url: `${dashboardUrl}*` });
           let targetTab = tabs && tabs.length > 0 ? tabs[0] : null;
-
-          if (!targetTab) {
-            try {
-              targetTab = await chrome.tabs.create({ url: dashboardUrl, active: false });
-              await new Promise(r => setTimeout(r, 700));
-            } catch (e) {}
-          }
 
           if (targetTab && targetTab.id) {
             chrome.tabs.sendMessage(targetTab.id, {
@@ -1174,7 +1171,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               }
             });
           } else {
-            sendResponse({ success: false, error: 'No Dashboard tab available for direct disk write' });
+            sendResponse({ success: false, error: 'No Dashboard tab open - using background download fallback' });
           }
         } catch (err) {
           sendResponse({ success: false, error: err.message });
@@ -1314,7 +1311,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'CHECK_DOWNLOAD_LOCK': {
-      const isLocked = isBulkBatchActive || isQueueRunning || runningDownloadsCount > 0 || inFlightItemIds.size > 0;
+      const isLocked = runningDownloadsCount > 0 || (isBulkBatchActive && currentBulkBatchInfo.status === 'running') || inFlightItemIds.size > 0;
       sendResponse({
         isLocked,
         isBulkBatchActive,
@@ -1322,6 +1319,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         activeDownloads: runningDownloadsCount,
         inFlightCount: inFlightItemIds.size
       });
+      break;
+    }
+
+    case 'RESET_DOWNLOAD_LOCK': {
+      isBulkBatchActive = false;
+      inFlightItemIds.clear();
+      if (runningDownloadsCount === 0) {
+        isQueueRunning = false;
+      }
+      sendResponse({ success: true, isLocked: runningDownloadsCount > 0 });
       break;
     }
 

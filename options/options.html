@@ -61,9 +61,14 @@
             </span>
           </div>
           <div style="display: flex; flex-direction: column; gap: 8px;">
-            <button type="button" id="btn-options-choose-folder" class="btn" style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 600;">
-              📂 Choose Custom Destination Drive / Folder
-            </button>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-options-choose-folder" class="btn" style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 600;">
+                📂 Browse Drive / Folder
+              </button>
+              <button type="button" id="btn-options-custom-path" class="btn" style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 600;">
+                ✏️ Enter Custom Path
+              </button>
+            </div>
             <span id="options-folder-status" style="font-size: 13px; color: #9ca3af;">Loading folder status...</span>
           </div>
         </div>
