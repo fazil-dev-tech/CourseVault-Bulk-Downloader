@@ -858,7 +858,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       lastCapturedMediaMap.delete(tabId); // Fresh state for this lesson capture
       const startCaptureTimestamp = Date.now();
       const videoClickTimestamp = Date.now();
-      const CLICK_SETTLE_DELAY_MS = 8000; // Guaranteed 8 seconds delay after video is clicked auto
+      const CLICK_SETTLE_DELAY_MS = 20000; // Guaranteed 20 seconds delay after video is clicked auto
 
       // Trigger via isolated world message
       const playRes = await new Promise((resolve) => {
@@ -912,8 +912,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      // 8-second waiting window per video (20 attempts * 400ms = 8.0s)
-      const maxAttempts = 20;
+      // 20-second waiting window per video (50 attempts * 400ms = 20.0s)
+      const maxAttempts = 50;
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
@@ -969,15 +969,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         isQueueRunning = true;
         processQueue();
       } else {
-        // Capture timed out after 8 seconds - mark in cheat sheet so it is never lost
-        console.warn(`[ServiceWorker] Stream capture timed out (8s window) for lesson "${targetItem.title}"`);
+        // Capture timed out after 20 seconds - mark in cheat sheet so it is never lost
+        console.warn(`[ServiceWorker] Stream capture timed out (20s window) for lesson "${targetItem.title}"`);
         currentBulkBatchInfo.failedCapture = (currentBulkBatchInfo.failedCapture || 0) + 1;
         entry.status = 'timeout';
         bulkCheatSheet.timeoutCount = bulkCheatSheet.items.filter(it => it.status === 'timeout').length;
         await saveCheatSheet();
       }
 
-      // Explicit 8 seconds delay after video is clicked auto
+      // Explicit 20 seconds delay after video is clicked auto
       // Allows the player to fully buffer, stabilize, and prevents rate-limiting / race conditions
       const elapsedSinceClick = Date.now() - videoClickTimestamp;
       if (elapsedSinceClick < CLICK_SETTLE_DELAY_MS && isBulkBatchActive) {
