@@ -325,26 +325,64 @@ async function handleDownloadItem(item, settings) {
 
     // Verification PASSED! Now commit to disk
     let diskCommitted = false;
+    let storageMethod = '';
+
+    // Step 1: Direct File System Access API write to user-selected folder/drive (e.g. D:\)
     if (dirHandle) {
       try {
         if (fileBytes) {
-          // Direct fast single-pass write to destination without temp copy
           const directWriter = new FileSystemWriter(dirHandle, filename);
           diskCommitted = await directWriter.writeDirect(fileBytes);
+          if (diskCommitted) storageMethod = 'direct_fsa';
         } else if (writer) {
           diskCommitted = await writer.finalize();
+          if (diskCommitted) storageMethod = 'direct_fsa';
         }
       } catch (writeErr) {
-        console.warn('[Offscreen] FileSystemAccess write failed, falling back to chrome.downloads:', writeErr);
+        console.warn('[Offscreen] FileSystemAccess direct write failed, attempting tab-assisted commit:', writeErr);
         diskCommitted = false;
       }
     }
 
-    // Primary Fallback: Request background service worker to save via native chrome.downloads
+    // Step 2: Tab-Assisted File System Access Commit (Writes to user's selected drive D:\ via active dashboard tab)
+    if (!diskCommitted && fileBytes) {
+      try {
+        const mime = filename.endsWith('.mp4') ? 'video/mp4' : filename.endsWith('.webm') ? 'video/webm' : 'application/octet-stream';
+        const blob = new Blob([fileBytes], { type: mime });
+        const blobUrl = URL.createObjectURL(blob);
+
+        const tabRes = await new Promise((resolve) => {
+          chrome.runtime.sendMessage({
+            type: 'REQUEST_TAB_DISK_COMMIT',
+            filename,
+            blobUrl
+          }, (res) => {
+            if (chrome.runtime.lastError || !res) {
+              resolve({ success: false });
+            } else {
+              resolve(res);
+            }
+          });
+        });
+
+        try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+
+        if (tabRes && tabRes.success) {
+          diskCommitted = true;
+          storageMethod = 'tab_fsa';
+          console.log(`[Offscreen] Tab-assisted direct disk commit succeeded for: ${filename}`);
+        }
+      } catch (tabErr) {
+        console.warn('[Offscreen] Tab-assisted disk commit attempt failed:', tabErr);
+      }
+    }
+
+    // Step 3: Chrome Downloads Fallback (When File System Access API is completely unavailable)
     let lastDownloadId = null;
     let downloadResult = null;
     if (!diskCommitted && fileBytes) {
       usedDownloadsFallback = true;
+      storageMethod = 'chrome_downloads';
       const mime = filename.endsWith('.mp4') ? 'video/mp4' : filename.endsWith('.webm') ? 'video/webm' : 'application/octet-stream';
       const blob = new Blob([fileBytes], { type: mime });
       const blobUrl = URL.createObjectURL(blob);
@@ -379,7 +417,11 @@ async function handleDownloadItem(item, settings) {
     }
 
     const savedFolderName = await getTargetFolderName();
-    const destinationFolder = (dirHandle && !usedDownloadsFallback && dirHandle.name) ? dirHandle.name : savedFolderName;
+    const destinationFolder = storageMethod === 'direct_fsa'
+      ? `📁 [Direct Disk] ${(dirHandle && dirHandle.name) || savedFolderName}`
+      : storageMethod === 'tab_fsa'
+      ? `📁 [Direct Disk] ${savedFolderName || (dirHandle && dirHandle.name)}`
+      : `📁 [Downloads] ${savedFolderName || 'trms'}`;
     const verifiedDiskPath = (downloadResult && downloadResult.filename) ? downloadResult.filename : '';
 
     // Update Item to VERIFIED

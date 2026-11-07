@@ -362,8 +362,8 @@ async function ensureOffscreenDocument() {
   try {
     await chrome.offscreen.createDocument({
       url: OFFSCREEN_URL,
-      reasons: ['WORKERS', 'BLOBS'],
-      justification: 'Long-running multi-file video downloads, verification, and file assembly'
+      reasons: ['WORKERS', 'BLOBS', 'LOCAL_STORAGE'],
+      justification: 'Long-running multi-file video downloads, verification, and local file storage assembly'
     });
     activeOffscreenDocument = true;
   } catch (err) {
@@ -858,7 +858,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       lastCapturedMediaMap.delete(tabId); // Fresh state for this lesson capture
       const startCaptureTimestamp = Date.now();
       const videoClickTimestamp = Date.now();
-      const CLICK_SETTLE_DELAY_MS = 20000; // Guaranteed 20 seconds delay after video is clicked auto
+      const CLICK_SETTLE_DELAY_MS = 35000; // Guaranteed 35 seconds delay after video is clicked auto
 
       // Trigger via isolated world message
       const playRes = await new Promise((resolve) => {
@@ -912,8 +912,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      // 20-second waiting window per video (50 attempts * 400ms = 20.0s)
-      const maxAttempts = 50;
+      // 35-second waiting window per video (88 attempts * 400ms = 35.2s)
+      const maxAttempts = 88;
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
@@ -969,15 +969,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         isQueueRunning = true;
         processQueue();
       } else {
-        // Capture timed out after 20 seconds - mark in cheat sheet so it is never lost
-        console.warn(`[ServiceWorker] Stream capture timed out (20s window) for lesson "${targetItem.title}"`);
+        // Capture timed out after 35 seconds - mark in cheat sheet so it is never lost
+        console.warn(`[ServiceWorker] Stream capture timed out (35s window) for lesson "${targetItem.title}"`);
         currentBulkBatchInfo.failedCapture = (currentBulkBatchInfo.failedCapture || 0) + 1;
         entry.status = 'timeout';
         bulkCheatSheet.timeoutCount = bulkCheatSheet.items.filter(it => it.status === 'timeout').length;
         await saveCheatSheet();
       }
 
-      // Explicit 20 seconds delay after video is clicked auto
+      // Explicit 35 seconds delay after video is clicked auto
       // Allows the player to fully buffer, stabilize, and prevents rate-limiting / race conditions
       const elapsedSinceClick = Date.now() - videoClickTimestamp;
       if (elapsedSinceClick < CLICK_SETTLE_DELAY_MS && isBulkBatchActive) {
@@ -1146,6 +1146,43 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
     }
 
+    case 'REQUEST_TAB_DISK_COMMIT': {
+      // Direct disk streaming via active extension tab (writes directly to user's selected drive D:\ or custom path)
+      (async () => {
+        try {
+          const dashboardUrl = chrome.runtime.getURL('ui/dashboard.html');
+          let tabs = await chrome.tabs.query({ url: `${dashboardUrl}*` });
+          let targetTab = tabs && tabs.length > 0 ? tabs[0] : null;
+
+          if (!targetTab) {
+            try {
+              targetTab = await chrome.tabs.create({ url: dashboardUrl, active: false });
+              await new Promise(r => setTimeout(r, 700));
+            } catch (e) {}
+          }
+
+          if (targetTab && targetTab.id) {
+            chrome.tabs.sendMessage(targetTab.id, {
+              type: 'COMMIT_FILE_FROM_BLOB_URL',
+              filename: message.filename,
+              blobUrl: message.blobUrl
+            }, (tabResponse) => {
+              if (chrome.runtime.lastError || !tabResponse) {
+                sendResponse({ success: false, error: (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'Tab disk commit error' });
+              } else {
+                sendResponse(tabResponse);
+              }
+            });
+          } else {
+            sendResponse({ success: false, error: 'No Dashboard tab available for direct disk write' });
+          }
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+
     case 'TRIGGER_CHROME_DOWNLOAD': {
       if (chrome.downloads && chrome.downloads.download) {
         let safeFilename = (message.filename || 'trms/video.mp4').replace(/\\/g, '/');
@@ -1162,49 +1199,53 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // Register in pendingDownloads map so onDeterminingFilename enforces the exact folder path
         pendingDownloads.set(message.url, safeFilename);
 
-        chrome.downloads.download({
-          url: message.url,
-          filename: safeFilename,
-          conflictAction: 'uniquify',
-          saveAs: false
-        }, async (downloadId) => {
-          const err = chrome.runtime.lastError;
-          if (err || !downloadId) {
-            console.warn('[ServiceWorker] chrome.downloads.download error with subfolder, retrying:', err);
-            chrome.downloads.download({
-              url: message.url,
-              filename: safeFilename,
-              conflictAction: 'uniquify',
-              saveAs: false
-            }, async (retryId) => {
-              if (chrome.runtime.lastError || !retryId) {
-                const flatFile = baseFile;
-                chrome.downloads.download({
-                  url: message.url,
-                  filename: flatFile,
-                  conflictAction: 'uniquify',
-                  saveAs: false
-                }, async (fallbackId) => {
-                  if (chrome.runtime.lastError || !fallbackId) {
-                    pendingDownloads.delete(message.url);
-                    sendResponse({ success: false, error: (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'Download failed to start' });
-                  } else {
-                    const result = await waitForDownloadComplete(fallbackId);
-                    pendingDownloads.delete(message.url);
-                    sendResponse(result);
-                  }
-                });
-              } else {
-                const result = await waitForDownloadComplete(retryId);
-                pendingDownloads.delete(message.url);
-                sendResponse(result);
-              }
-            });
-          } else {
-            const result = await waitForDownloadComplete(downloadId);
-            pendingDownloads.delete(message.url);
-            sendResponse(result);
-          }
+        chrome.storage.local.get(['settings'], (sRes) => {
+          const userSaveAs = sRes && sRes.settings && sRes.settings.saveAsPrompt === true;
+
+          chrome.downloads.download({
+            url: message.url,
+            filename: safeFilename,
+            conflictAction: 'uniquify',
+            saveAs: userSaveAs
+          }, async (downloadId) => {
+            const err = chrome.runtime.lastError;
+            if (err || !downloadId) {
+              console.warn('[ServiceWorker] chrome.downloads.download error with subfolder, retrying:', err);
+              chrome.downloads.download({
+                url: message.url,
+                filename: safeFilename,
+                conflictAction: 'uniquify',
+                saveAs: userSaveAs
+              }, async (retryId) => {
+                if (chrome.runtime.lastError || !retryId) {
+                  const flatFile = baseFile;
+                  chrome.downloads.download({
+                    url: message.url,
+                    filename: flatFile,
+                    conflictAction: 'uniquify',
+                    saveAs: userSaveAs
+                  }, async (fallbackId) => {
+                    if (chrome.runtime.lastError || !fallbackId) {
+                      pendingDownloads.delete(message.url);
+                      sendResponse({ success: false, error: (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'Download failed to start' });
+                    } else {
+                      const result = await waitForDownloadComplete(fallbackId);
+                      pendingDownloads.delete(message.url);
+                      sendResponse(result);
+                    }
+                  });
+                } else {
+                  const result = await waitForDownloadComplete(retryId);
+                  pendingDownloads.delete(message.url);
+                  sendResponse(result);
+                }
+              });
+            } else {
+              const result = await waitForDownloadComplete(downloadId);
+              pendingDownloads.delete(message.url);
+              sendResponse(result);
+            }
+          });
         });
         return true;
       }

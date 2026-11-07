@@ -48,9 +48,45 @@ document.addEventListener('DOMContentLoaded', async () => {
  * Initializes UI element bindings
  */
 function setupUI() {
-  // Listen for progress updates from offscreen worker
-  chrome.runtime.onMessage.addListener((message) => {
-    if (message.type === 'ITEM_PROGRESS_UPDATE') {
+  // Listen for progress updates from offscreen worker & direct disk commit requests
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === 'COMMIT_FILE_FROM_BLOB_URL') {
+      (async () => {
+        try {
+          const handle = await getDirectoryHandle('default');
+          if (!handle) {
+            sendResponse({ success: false, error: 'No directory handle found in dashboard' });
+            return;
+          }
+          // Verify or request readwrite permission in this active UI tab
+          if (handle.queryPermission) {
+            try {
+              const status = await handle.queryPermission({ mode: 'readwrite' });
+              if (status !== 'granted' && handle.requestPermission) {
+                await handle.requestPermission({ mode: 'readwrite' });
+              }
+            } catch (e) {}
+          }
+
+          const fileHandle = await handle.getFileHandle(message.filename, { create: true });
+          const writable = await fileHandle.createWritable();
+          const resp = await fetch(message.blobUrl);
+          if (resp.body && typeof resp.body.pipeTo === 'function') {
+            await resp.body.pipeTo(writable);
+          } else {
+            const buf = await resp.arrayBuffer();
+            await writable.write(buf);
+            await writable.close();
+          }
+          console.log(`[Dashboard] Direct disk commit successful for ${message.filename} in folder ${handle.name}`);
+          sendResponse({ success: true, folderName: handle.name });
+        } catch (err) {
+          console.warn('[Dashboard] Direct disk commit error:', err);
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true; // asynchronous response
+    } else if (message.type === 'ITEM_PROGRESS_UPDATE') {
       onItemProgressUpdate(message);
       updateDashboardFolderLock();
     } else if (message.type === 'NETWORK_STATUS') {
@@ -229,23 +265,25 @@ async function refreshDirectoryState() {
   try {
     const handle = await getDirectoryHandle('default');
     if (handle && handle.name) {
-      folderNameEl.textContent = `📁 ${handle.name}`;
+      folderNameEl.textContent = `📁 [Direct Disk] ${handle.name}`;
       folderNameEl.style.color = '#34d399';
+      folderNameEl.title = `Direct disk streaming enabled to selected folder: ${handle.name}`;
       return;
     }
   } catch (err) {}
 
   try {
     const savedName = await getTargetFolderName();
-    if (savedName && savedName !== 'CourseVault') {
-      folderNameEl.textContent = `📁 ${savedName}`;
-      folderNameEl.style.color = '#34d399';
+    if (savedName && savedName !== 'CourseVault' && savedName !== 'trms') {
+      folderNameEl.textContent = `📁 [Downloads] ${savedName}`;
+      folderNameEl.style.color = '#38bdf8';
+      folderNameEl.title = `Saving to Chrome Downloads: ${savedName}`;
     } else {
-      folderNameEl.textContent = 'Default Downloads (Click to select folder)';
+      folderNameEl.textContent = '📁 Downloads/trms/ (Click to select custom folder)';
       folderNameEl.style.color = '#9ca3af';
     }
   } catch (err) {
-    folderNameEl.textContent = 'Default Downloads';
+    folderNameEl.textContent = 'Downloads/trms/';
   }
 }
 

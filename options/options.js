@@ -1,9 +1,13 @@
 /**
  * CourseVault Bulk Downloader - Options Script
  */
+import { pickTargetDirectory, getDirectoryHandle, getTargetFolderName } from '../core/storage.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const optExtensionEnabled = document.getElementById('opt-extension-enabled');
+  const btnOptionsChooseFolder = document.getElementById('btn-options-choose-folder');
+  const optionsFolderStatus = document.getElementById('options-folder-status');
+  const optSaveAsPrompt = document.getElementById('opt-save-as-prompt');
   const defaultQuality = document.getElementById('default-quality');
   const fallbackRule = document.getElementById('fallback-rule');
   const padNumbers = document.getElementById('pad-numbers');
@@ -21,6 +25,49 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnSave = document.getElementById('btn-save-settings');
   const saveStatus = document.getElementById('save-status');
 
+  async function updateFolderStatusUI() {
+    if (!optionsFolderStatus) return;
+    try {
+      const handle = await getDirectoryHandle('default');
+      if (handle && handle.name) {
+        optionsFolderStatus.textContent = `📁 Direct Disk Streaming Active: ${handle.name} (Directly writing to selected drive)`;
+        optionsFolderStatus.style.color = '#34d399';
+        return;
+      }
+    } catch (e) {}
+
+    try {
+      const savedName = await getTargetFolderName();
+      if (savedName && savedName !== 'CourseVault' && savedName !== 'trms') {
+        optionsFolderStatus.textContent = `📁 Chrome Downloads Folder: ${savedName} (Inside default browser downloads)`;
+        optionsFolderStatus.style.color = '#38bdf8';
+      } else {
+        optionsFolderStatus.textContent = `📁 Default Browser Downloads: trms/`;
+        optionsFolderStatus.style.color = '#9ca3af';
+      }
+    } catch (e) {
+      optionsFolderStatus.textContent = '📁 Default Browser Downloads: trms/';
+    }
+  }
+
+  updateFolderStatusUI();
+
+  if (btnOptionsChooseFolder) {
+    btnOptionsChooseFolder.addEventListener('click', async () => {
+      try {
+        const handle = await pickTargetDirectory();
+        if (handle) {
+          await updateFolderStatusUI();
+          alert(`Destination drive/folder successfully set to: ${handle.name}\nDirect Disk Streaming is now active!`);
+        }
+      } catch (err) {
+        if (err && err.name !== 'AbortError') {
+          alert(`Folder selection error: ${err.message}`);
+        }
+      }
+    });
+  }
+
   scheduleEnabled.addEventListener('change', () => {
     scheduleTimesRow.style.display = scheduleEnabled.checked ? 'flex' : 'none';
   });
@@ -29,6 +76,7 @@ document.addEventListener('DOMContentLoaded', () => {
   chrome.storage.local.get(['settings', 'extensionEnabled'], (res) => {
     optExtensionEnabled.checked = res.extensionEnabled !== false;
     const s = res.settings || {};
+    if (optSaveAsPrompt) optSaveAsPrompt.checked = !!s.saveAsPrompt;
     if (s.defaultQuality) defaultQuality.value = s.defaultQuality;
     if (s.fallbackRule) fallbackRule.value = s.fallbackRule;
     if (s.padNumbers !== undefined) padNumbers.checked = !!s.padNumbers;
@@ -50,6 +98,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   btnSave.addEventListener('click', () => {
     const newSettings = {
+      saveAsPrompt: optSaveAsPrompt ? optSaveAsPrompt.checked : false,
       defaultQuality: (defaultQuality && defaultQuality.value) ? defaultQuality.value : 'best',
       fallbackRule: (fallbackRule && fallbackRule.value) ? fallbackRule.value : 'best',
       padNumbers: padNumbers.checked,

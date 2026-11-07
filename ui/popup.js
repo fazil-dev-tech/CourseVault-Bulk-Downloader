@@ -71,8 +71,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const dirHandle = await getDirectoryHandle('default');
       if (dirHandle && dirHandle.name) {
-        folderStatusText.textContent = `📁 ${dirHandle.name}/`;
+        folderStatusText.textContent = `📁 [Direct Disk] ${dirHandle.name}/`;
         folderStatusText.style.color = '#34d399';
+        folderStatusText.title = `Direct disk streaming enabled to selected folder: ${dirHandle.name}`;
         return;
       }
     } catch (e) { }
@@ -80,11 +81,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const savedName = await getTargetFolderName();
       if (savedName && savedName !== 'trms' && savedName !== 'CourseVault') {
-        folderStatusText.textContent = `📁 ${savedName}/`;
-        folderStatusText.style.color = '#34d399';
+        folderStatusText.textContent = `📁 [Downloads] ${savedName}/`;
+        folderStatusText.style.color = '#38bdf8';
+        folderStatusText.title = `Chrome Downloads subfolder: ${savedName}`;
       } else {
         folderStatusText.textContent = `Downloads/trms/`;
-        folderStatusText.style.color = '#38bdf8';
+        folderStatusText.style.color = '#9ca3af';
       }
     } catch (e) {
       folderStatusText.textContent = `Downloads/trms/`;
@@ -803,6 +805,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  async function ensureDashboardTabForCustomStorage() {
+    try {
+      const dirHandle = await getDirectoryHandle('default');
+      if (dirHandle) {
+        const dashboardUrl = chrome.runtime.getURL('ui/dashboard.html');
+        chrome.tabs.query({ url: `${dashboardUrl}*` }, (dTabs) => {
+          if (!dTabs || dTabs.length === 0) {
+            chrome.tabs.create({ url: dashboardUrl, active: false });
+          }
+        });
+      }
+    } catch (e) {}
+  }
+
   // Handle Download Selected Ready Videos (Top Section)
   if (btnDownloadCaptured) {
     btnDownloadCaptured.addEventListener('click', async () => {
@@ -813,6 +829,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         alert('Please select at least one ready video to download.');
         return;
       }
+
+      await ensureDashboardTabForCustomStorage();
 
       activeDlCard.style.display = 'flex';
       activeDlCard.style.borderColor = '#2563eb';
@@ -969,6 +987,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('active-dl-percent').textContent = '0%';
     document.getElementById('active-dl-bytes').textContent = `Starting bulk download of ${selectedItems.length} items...`;
 
+    // Ensure Dashboard tab is available in background to assist direct disk streaming to custom drive
+    await ensureDashboardTabForCustomStorage();
+
     // Hand off execution completely to the persistent background service worker
     chrome.runtime.sendMessage({
       type: 'START_BULK_BATCH',
@@ -1042,7 +1063,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#2563eb';
         document.getElementById('active-dl-title').textContent = info.currentTitle;
-        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (20s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
+        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (35s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
         const pct = total ? Math.round((scanned / total) * 100) : 0;
         document.getElementById('active-dl-bar').style.width = `${Math.max(5, pct)}%`;
         document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';

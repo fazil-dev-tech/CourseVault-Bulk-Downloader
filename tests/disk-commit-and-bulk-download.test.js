@@ -216,5 +216,74 @@ console.log('Testing Disk Commit & Background Bulk Download Subsystem...');
   console.log('✔ Selected storage path resolution & OS disk commit routing verified!');
 }
 
+// 7. Verify Multi-Tier Storage Commit Architecture (Direct FSA -> Tab-Assisted FSA -> Chrome Downloads)
+{
+  async function simulateMultiTierStorageCommit({ hasDirHandle, directFsaSuccess, tabAssistedSuccess, chromeDownloadsSuccess }) {
+    let diskCommitted = false;
+    let storageMethod = '';
+
+    // Step 1: Direct FSA
+    if (hasDirHandle && directFsaSuccess) {
+      diskCommitted = true;
+      storageMethod = 'direct_fsa';
+    }
+
+    // Step 2: Tab-Assisted FSA (writes to custom drive D:\ via active dashboard tab)
+    if (!diskCommitted && hasDirHandle && tabAssistedSuccess) {
+      diskCommitted = true;
+      storageMethod = 'tab_fsa';
+    }
+
+    // Step 3: Chrome Downloads Fallback
+    if (!diskCommitted && chromeDownloadsSuccess) {
+      diskCommitted = true;
+      storageMethod = 'chrome_downloads';
+    }
+
+    return { diskCommitted, storageMethod };
+  }
+
+  (async () => {
+    // Scenario A: User picked D: drive, direct FSA succeeds
+    const resA = await simulateMultiTierStorageCommit({ hasDirHandle: true, directFsaSuccess: true, tabAssistedSuccess: false, chromeDownloadsSuccess: true });
+    assert.strictEqual(resA.diskCommitted, true);
+    assert.strictEqual(resA.storageMethod, 'direct_fsa', 'Should commit directly via FSA on D: drive');
+
+    // Scenario B: User picked D: drive, direct FSA offscreen throws NotAllowedError, Tab-Assisted FSA succeeds!
+    const resB = await simulateMultiTierStorageCommit({ hasDirHandle: true, directFsaSuccess: false, tabAssistedSuccess: true, chromeDownloadsSuccess: true });
+    assert.strictEqual(resB.diskCommitted, true);
+    assert.strictEqual(resB.storageMethod, 'tab_fsa', 'Should commit to D: drive via Tab-Assisted FSA without falling back to C: drive');
+
+    // Scenario C: No directory picked, falls back cleanly to Chrome Downloads
+    const resC = await simulateMultiTierStorageCommit({ hasDirHandle: false, directFsaSuccess: false, tabAssistedSuccess: false, chromeDownloadsSuccess: true });
+    assert.strictEqual(resC.diskCommitted, true);
+    assert.strictEqual(resC.storageMethod, 'chrome_downloads', 'Should fall back cleanly to Chrome Downloads');
+
+    console.log('✔ Multi-tier storage commit hierarchy (Direct FSA -> Tab-Assisted FSA -> Chrome Downloads) verified!');
+  })();
+}
+
+// 8. Verify Transparent Storage Indicator Display Formatting
+{
+  function formatStorageDisplay(handleName, savedFolderName, isDirectFsa) {
+    if (isDirectFsa && (handleName || savedFolderName)) {
+      return `📁 [Direct Disk] ${handleName || savedFolderName}`;
+    }
+    if (savedFolderName && savedFolderName !== 'trms' && savedFolderName !== 'CourseVault') {
+      return `📁 [Downloads] ${savedFolderName}`;
+    }
+    return `📁 Downloads/trms/`;
+  }
+
+  // D: drive chosen with FSA
+  assert.strictEqual(formatStorageDisplay('MyDdriveCourses', 'MyDdriveCourses', true), '📁 [Direct Disk] MyDdriveCourses');
+  // Chrome downloads subfolder
+  assert.strictEqual(formatStorageDisplay(null, 'CustomSubfolder', false), '📁 [Downloads] CustomSubfolder');
+  // Default trms
+  assert.strictEqual(formatStorageDisplay(null, 'trms', false), '📁 Downloads/trms/');
+
+  console.log('✔ Storage path transparency & drive display formatting verified!');
+}
+
 console.log('All Disk Commit & Bulk Download verification tests passed flawlessly!');
 

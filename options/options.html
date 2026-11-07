@@ -48,7 +48,43 @@
         </div>
       </section>
 
-      <!-- Naming Section -->
+      <!-- Storage & Destination Drives Section -->
+      <section class="settings-card">
+        <h2>Storage, Destination Drives & Path Routing</h2>
+        
+        <div class="form-row">
+          <div class="form-label">
+            <label>Storage Engine Priority</label>
+            <span class="form-hint">
+              1. <b>Direct Disk Streaming (File System Access API)</b>: Streams directly to any folder on any drive (e.g. <code>D:\Courses</code>, external SSD) with zero C: drive sandboxing when selected.<br>
+              2. <b>Chrome Downloads Fallback</b>: Writes inside Chrome's default download folder (<code>C:\Users\&lt;User&gt;\Downloads\&lt;folder&gt;</code>).
+            </span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <button type="button" id="btn-options-choose-folder" class="btn" style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 600;">
+              📂 Choose Custom Destination Drive / Folder
+            </button>
+            <span id="options-folder-status" style="font-size: 13px; color: #9ca3af;">Loading folder status...</span>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-label">
+            <label for="opt-save-as-prompt">Prompt 'Save As' Dialog on Fallback</label>
+            <span class="form-hint">If Direct Disk is inactive, Chrome can prompt the native Windows 'Save As' dialog so you can manually select D: drive for each file. (Leave OFF for silent automated bulk downloading).</span>
+          </div>
+          <input type="checkbox" id="opt-save-as-prompt" class="form-checkbox">
+        </div>
+
+        <div class="form-row" style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: 8px; border-left: 3px solid #38bdf8;">
+          <div style="font-size: 13px; color: #cbd5e1; line-height: 1.5;">
+            💡 <b>How to route ALL Chrome downloads to D: Drive by default:</b><br>
+            Open <code>chrome://settings/downloads</code> in your browser and change your default download location to <code>D:\</code>. Chrome will then automatically route all native downloads to your D: drive instead of C: drive.
+          </div>
+        </div>
+      </section>
+
+      <!-- File Naming Section -->
       <section class="settings-card">
         <h2>File Naming & Formatting</h2>
         <div class="form-row">

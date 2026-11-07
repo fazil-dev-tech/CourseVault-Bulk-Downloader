@@ -51,7 +51,10 @@ export async function saveDirectoryHandle(key, handle) {
 
   if (handle && handle.name && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
     try {
-      await chrome.storage.local.set({ targetFolderName: handle.name });
+      await chrome.storage.local.set({
+        targetFolderName: handle.name,
+        targetStorageMode: 'filesystem'
+      });
     } catch (e) {}
   }
   return true;
@@ -140,6 +143,28 @@ export async function pickTargetDirectory() {
     startIn: 'downloads'
   });
 
+  // Explicitly prompt and ensure origin-wide persistent readwrite permissions during user click gesture
+  if (handle && handle.requestPermission) {
+    try {
+      const perm = await handle.requestPermission({ mode: 'readwrite' });
+      console.log('[Storage] Direct directory write permission granted:', perm);
+    } catch (e) {
+      console.warn('[Storage] Permission request notice:', e);
+    }
+  }
+
+  // Prime and confirm direct disk write access on user-selected drive/folder
+  try {
+    const testFile = await handle.getFileHandle('.vault_test', { create: true });
+    const testWriter = await testFile.createWritable();
+    await testWriter.write(new Uint8Array([1]));
+    await testWriter.close();
+    await handle.removeEntry('.vault_test');
+    console.log('[Storage] Direct disk write test succeeded on selected folder!');
+  } catch (testErr) {
+    console.warn('[Storage] Direct disk test write notice:', testErr);
+  }
+
   await saveDirectoryHandle('default', handle);
   return handle;
 }
@@ -212,6 +237,14 @@ export class FileSystemWriter {
   async writeDirect(data) {
     if (!this.dirHandle) return false;
     try {
+      if (this.dirHandle.queryPermission) {
+        try {
+          const perm = await this.dirHandle.queryPermission({ mode: 'readwrite' });
+          if (perm !== 'granted' && this.dirHandle.requestPermission) {
+            await this.dirHandle.requestPermission({ mode: 'readwrite' });
+          }
+        } catch (permErr) {}
+      }
       const handle = await this.dirHandle.getFileHandle(this.finalFilename, { create: true });
       const writable = await handle.createWritable();
       await writable.write(data);
