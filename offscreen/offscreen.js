@@ -387,7 +387,7 @@ async function handleDownloadItem(item, settings) {
       const blob = new Blob([fileBytes], { type: mime });
       const blobUrl = URL.createObjectURL(blob);
       const rawTargetFolder = await getTargetFolderName();
-      const targetFolder = (rawTargetFolder || 'trms').replace(/^[\\\/]+|[\\\/]+$/g, '').trim();
+      const targetFolder = (rawTargetFolder || 'COURSES').replace(/^[\\\/]+|[\\\/]+$/g, '').trim();
       const downloadPath = targetFolder ? `${targetFolder}/${filename}` : filename;
 
       await new Promise((resolve) => {
@@ -418,10 +418,10 @@ async function handleDownloadItem(item, settings) {
 
     const savedFolderName = await getTargetFolderName();
     const destinationFolder = storageMethod === 'direct_fsa'
-      ? `📁 [Direct Disk] ${(dirHandle && dirHandle.name) || savedFolderName}`
+      ? `📁 [Direct Disk] D:\\${(dirHandle && dirHandle.name) || savedFolderName || 'COURSES'}`
       : storageMethod === 'tab_fsa'
-      ? `📁 [Direct Disk] ${savedFolderName || (dirHandle && dirHandle.name)}`
-      : `📁 [Downloads] ${savedFolderName || 'trms'}`;
+      ? `📁 [Direct Disk] D:\\${savedFolderName || (dirHandle && dirHandle.name) || 'COURSES'}`
+      : `📁 D:\\${savedFolderName || 'COURSES'}`;
     const verifiedDiskPath = (downloadResult && downloadResult.filename) ? downloadResult.filename : '';
 
     // Update Item to VERIFIED

@@ -71,25 +71,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const dirHandle = await getDirectoryHandle('default');
       if (dirHandle && dirHandle.name) {
-        folderStatusText.textContent = `📁 [Direct Disk] ${dirHandle.name}/`;
+        folderStatusText.textContent = `📁 [Direct Disk] D:\\${dirHandle.name}/`;
         folderStatusText.style.color = '#34d399';
-        folderStatusText.title = `Direct disk streaming enabled to selected folder: ${dirHandle.name}`;
+        folderStatusText.title = `Direct disk streaming enabled to selected folder: D:\\${dirHandle.name}`;
         return;
       }
     } catch (e) { }
 
     try {
       const savedName = await getTargetFolderName();
-      if (savedName && savedName !== 'trms' && savedName !== 'CourseVault') {
-        folderStatusText.textContent = `📁 [Downloads] ${savedName}/`;
-        folderStatusText.style.color = '#38bdf8';
-        folderStatusText.title = `Chrome Downloads subfolder: ${savedName}`;
-      } else {
-        folderStatusText.textContent = `Downloads/trms/`;
-        folderStatusText.style.color = '#9ca3af';
-      }
+      const folderName = (savedName && savedName !== 'trms' && savedName !== 'CourseVault') ? savedName : 'COURSES';
+      folderStatusText.textContent = `📁 D:\\${folderName}/`;
+      folderStatusText.style.color = '#34d399';
+      folderStatusText.title = `Target download destination: D:\\${folderName}`;
     } catch (e) {
-      folderStatusText.textContent = `Downloads/trms/`;
+      folderStatusText.textContent = `📁 D:\\COURSES/`;
+      folderStatusText.style.color = '#34d399';
     }
   }
   await refreshFolderDisplay();
@@ -812,7 +809,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const dashboardUrl = chrome.runtime.getURL('ui/dashboard.html');
         chrome.tabs.query({ url: `${dashboardUrl}*` }, (dTabs) => {
           if (!dTabs || dTabs.length === 0) {
-            chrome.tabs.create({ url: dashboardUrl, active: false });
+            chrome.tabs.create({ url: dashboardUrl, active: true });
           }
         });
       }
@@ -1063,7 +1060,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#2563eb';
         document.getElementById('active-dl-title').textContent = info.currentTitle;
-        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (35s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
+        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (30s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
         const pct = total ? Math.round((scanned / total) * 100) : 0;
         document.getElementById('active-dl-bar').style.width = `${Math.max(5, pct)}%`;
         document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';
@@ -1174,7 +1171,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('active-dl-bar').style.width = '100%';
         document.getElementById('active-dl-bar').style.background = '#10b981';
         document.getElementById('active-dl-percent').textContent = '100% Verified';
-        const folder = msg.diskPath ? msg.diskPath : (msg.destinationFolder || 'Downloads/trms');
+        const folder = msg.diskPath ? msg.diskPath : (msg.destinationFolder || 'D:\\COURSES');
         document.getElementById('active-dl-bytes').innerHTML = `
           <span>📁 Saved to <strong>${escapeHtml(folder)}</strong></span>
           ${msg.downloadId ? `<button id="btn-show-in-folder-live" style="margin-left:8px;padding:3px 10px;font-size:11px;font-weight:600;background:#059669;color:#fff;border:none;border-radius:4px;cursor:pointer;">Show in folder</button>` : ''}

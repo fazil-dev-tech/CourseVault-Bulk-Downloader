@@ -45,10 +45,10 @@ assert.ok(
   'popup.js must provide getReadyCapturedItems() single source of truth'
 );
 
-// Verify target folder defaults to trms
+// Verify target folder destination is directly mapped to D:\COURSES
 assert.ok(
-  popupCode.includes('Downloads/trms/'),
-  'popup.js must default destination display to Downloads/trms/'
+  popupCode.includes('D:\\\\COURSES') || popupCode.includes('D:\\COURSES'),
+  'popup.js must direct destination display to D:\\COURSES'
 );
 
 // 2. Static AST/Content Verification of detector.js
@@ -79,10 +79,10 @@ assert.ok(
   'service-worker.js must sanitize REPORT_FRAME_MEDIA items and never push raw page URLs into tabMediaMap'
 );
 
-// Verify fallback folder is trms
+// Verify fallback folder is COURSES
 assert.ok(
-  swCode.includes("folder = parts.length > 1 ? parts.slice(0, parts.length - 1).join('/') : 'trms'"),
-  'service-worker.js must default download folder to trms'
+  swCode.includes("folder = parts.length > 1 ? parts.slice(0, parts.length - 1).join('/') : 'COURSES'"),
+  'service-worker.js must default download folder to COURSES'
 );
 
 // 4. Functional Simulation Test: 717 Lessons Selection & Bulk Download Flow

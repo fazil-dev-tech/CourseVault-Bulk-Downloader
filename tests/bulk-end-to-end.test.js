@@ -459,9 +459,9 @@ console.log('TEST 10: Verifying Proactive Offscreen Memory Recycling Under 50+ D
 }
 
 // ---------------------------------------------------------------------
-// TEST 11: 717-Video Master Backend Cheat Sheet & 35-Second Step Batching
+// TEST 11: 717-Video Master Backend Cheat Sheet & 30-Second Step Batching
 // ---------------------------------------------------------------------
-console.log('TEST 11: Verifying 717-Video Backend Cheat Sheet & 35-Second Step-by-Step Batching...');
+console.log('TEST 11: Verifying 717-Video Backend Cheat Sheet & 30-Second Step-by-Step Batching...');
 {
   const totalLectures = 717;
   const mockLectures = [];
@@ -518,13 +518,13 @@ console.log('TEST 11: Verifying 717-Video Backend Cheat Sheet & 35-Second Step-b
       continue;
     }
 
-    // 35-second delay simulation after video is clicked auto
-    const CLICK_SETTLE_DELAY_MS = 35000;
+    // 30-second delay simulation after video is clicked auto
+    const CLICK_SETTLE_DELAY_MS = 30000;
     const simulatedClickTimestamp = 1000000;
     const simulatedStreamCaptureTimestamp = simulatedClickTimestamp + 2400; // captured in 2.4s
     const elapsedSinceClick = simulatedStreamCaptureTimestamp - simulatedClickTimestamp;
-    const remainingDelayToSettle = Math.max(0, CLICK_SETTLE_DELAY_MS - elapsedSinceClick); // 32600ms
-    assert.strictEqual(elapsedSinceClick + remainingDelayToSettle, 35000, 'Guaranteed 35 seconds delay after each video is clicked auto');
+    const remainingDelayToSettle = Math.max(0, CLICK_SETTLE_DELAY_MS - elapsedSinceClick); // 27600ms
+    assert.strictEqual(elapsedSinceClick + remainingDelayToSettle, 30000, 'Guaranteed 30 seconds delay after each video is clicked auto');
 
     const capturedStreamUrl = `https://cdn.lms.platform.com/hls/lesson-${item.order}/master.m3u8`;
 
@@ -549,11 +549,11 @@ console.log('TEST 11: Verifying 717-Video Backend Cheat Sheet & 35-Second Step-b
   assert.strictEqual(queuedItems.length, 703, 'All 703 captured streams must be queued for download');
   assert.strictEqual(bulkCheatSheet.items.every(it => it.status !== 'pending' && it.status !== 'in_progress'), true, 'No items may remain pending or hung');
 
-  console.log(`  ✔ 717-Video Master Backend Cheat Sheet & 35-second step execution verified:`);
+  console.log(`  ✔ 717-Video Master Backend Cheat Sheet & 30-second step execution verified:`);
   console.log(`     - Total Cheat Sheet Roster: ${bulkCheatSheet.total} items`);
   console.log(`     - Videos Verified & Marked DONE: ${bulkCheatSheet.doneCount}`);
   console.log(`     - Non-Videos Marked SKIPPED: ${bulkCheatSheet.skippedCount}`);
-  console.log(`     - 35-Second Wait & Play Triggers: ${triggeredSteps.length}`);
+  console.log(`     - 30-Second Wait & Play Triggers: ${triggeredSteps.length}`);
   console.log(`     - Unaccounted / Skipped Videos: 0 (100% Complete)`);
 }
 

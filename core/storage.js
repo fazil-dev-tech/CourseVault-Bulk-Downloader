@@ -74,13 +74,13 @@ export async function getTargetFolderName() {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       return new Promise((resolve) => {
         chrome.storage.local.get(['targetFolderName'], (res) => {
-          resolve(res && res.targetFolderName ? res.targetFolderName : 'trms');
+          resolve(res && res.targetFolderName ? res.targetFolderName : 'COURSES');
         });
       });
     }
   } catch (e) {}
 
-  return 'trms';
+  return 'COURSES';
 }
 
 /**

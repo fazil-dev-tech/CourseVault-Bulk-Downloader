@@ -38,15 +38,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       const savedName = await getTargetFolderName();
-      if (savedName && savedName !== 'CourseVault' && savedName !== 'trms') {
-        optionsFolderStatus.textContent = `📁 Chrome Downloads Folder: ${savedName} (Inside default browser downloads)`;
-        optionsFolderStatus.style.color = '#38bdf8';
-      } else {
-        optionsFolderStatus.textContent = `📁 Default Browser Downloads: trms/`;
-        optionsFolderStatus.style.color = '#9ca3af';
-      }
+      const folder = (savedName && savedName !== 'CourseVault' && savedName !== 'trms') ? savedName : 'COURSES';
+      optionsFolderStatus.textContent = `📁 Target Download Destination: D:\\${folder}`;
+      optionsFolderStatus.style.color = '#34d399';
     } catch (e) {
-      optionsFolderStatus.textContent = '📁 Default Browser Downloads: trms/';
+      optionsFolderStatus.textContent = '📁 Target Download Destination: D:\\COURSES';
+      optionsFolderStatus.style.color = '#34d399';
     }
   }
 

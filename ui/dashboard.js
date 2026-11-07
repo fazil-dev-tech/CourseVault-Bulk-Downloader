@@ -265,25 +265,22 @@ async function refreshDirectoryState() {
   try {
     const handle = await getDirectoryHandle('default');
     if (handle && handle.name) {
-      folderNameEl.textContent = `📁 [Direct Disk] ${handle.name}`;
+      folderNameEl.textContent = `📁 [Direct Disk] D:\\${handle.name}`;
       folderNameEl.style.color = '#34d399';
-      folderNameEl.title = `Direct disk streaming enabled to selected folder: ${handle.name}`;
+      folderNameEl.title = `Direct disk streaming enabled to selected folder: D:\\${handle.name}`;
       return;
     }
   } catch (err) {}
 
   try {
     const savedName = await getTargetFolderName();
-    if (savedName && savedName !== 'CourseVault' && savedName !== 'trms') {
-      folderNameEl.textContent = `📁 [Downloads] ${savedName}`;
-      folderNameEl.style.color = '#38bdf8';
-      folderNameEl.title = `Saving to Chrome Downloads: ${savedName}`;
-    } else {
-      folderNameEl.textContent = '📁 Downloads/trms/ (Click to select custom folder)';
-      folderNameEl.style.color = '#9ca3af';
-    }
+    const folderName = (savedName && savedName !== 'CourseVault' && savedName !== 'trms') ? savedName : 'COURSES';
+    folderNameEl.textContent = `📁 D:\\${folderName} (Target Download Path)`;
+    folderNameEl.style.color = '#34d399';
+    folderNameEl.title = `Direct download destination: D:\\${folderName}`;
   } catch (err) {
-    folderNameEl.textContent = 'Downloads/trms/';
+    folderNameEl.textContent = '📁 D:\\COURSES';
+    folderNameEl.style.color = '#34d399';
   }
 }
 

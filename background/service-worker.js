@@ -44,7 +44,7 @@ const originMediaMap = new Map(); // origin string -> Array of detected media it
 const tabTitleMap = new Map(); // tabId -> string (page/video title)
 const inFlightItemIds = new Set(); // item IDs currently active in offscreen worker to prevent duplicate concurrent runs
 const clearedTabs = new Set(); // tabs where user clicked [Clear] - silences background sniffer until refresh/navigation
-const pendingDownloads = new Map(); // downloadUrl -> targetPath (e.g. "trms/01 Orientation Recording.mp4")
+const pendingDownloads = new Map(); // downloadUrl -> targetPath (e.g. "COURSES/01 Orientation Recording.mp4")
 const lastCapturedMediaMap = new Map(); // tabId -> { url, kind, qualityLabel, timestamp }
 
 // Guaranteed target folder preservation via Chrome's official onDeterminingFilename event
@@ -858,7 +858,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       lastCapturedMediaMap.delete(tabId); // Fresh state for this lesson capture
       const startCaptureTimestamp = Date.now();
       const videoClickTimestamp = Date.now();
-      const CLICK_SETTLE_DELAY_MS = 35000; // Guaranteed 35 seconds delay after video is clicked auto
+      const CLICK_SETTLE_DELAY_MS = 30000; // Guaranteed 30 seconds delay after video is clicked auto
 
       // Trigger via isolated world message
       const playRes = await new Promise((resolve) => {
@@ -912,8 +912,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      // 35-second waiting window per video (88 attempts * 400ms = 35.2s)
-      const maxAttempts = 88;
+      // 30-second waiting window per video (75 attempts * 400ms = 30.0s)
+      const maxAttempts = 75;
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
@@ -969,15 +969,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         isQueueRunning = true;
         processQueue();
       } else {
-        // Capture timed out after 35 seconds - mark in cheat sheet so it is never lost
-        console.warn(`[ServiceWorker] Stream capture timed out (35s window) for lesson "${targetItem.title}"`);
+        // Capture timed out after 30 seconds - mark in cheat sheet so it is never lost
+        console.warn(`[ServiceWorker] Stream capture timed out (30s window) for lesson "${targetItem.title}"`);
         currentBulkBatchInfo.failedCapture = (currentBulkBatchInfo.failedCapture || 0) + 1;
         entry.status = 'timeout';
         bulkCheatSheet.timeoutCount = bulkCheatSheet.items.filter(it => it.status === 'timeout').length;
         await saveCheatSheet();
       }
 
-      // Explicit 35 seconds delay after video is clicked auto
+      // Explicit 30 seconds delay after video is clicked auto
       // Allows the player to fully buffer, stabilize, and prevents rate-limiting / race conditions
       const elapsedSinceClick = Date.now() - videoClickTimestamp;
       if (elapsedSinceClick < CLICK_SETTLE_DELAY_MS && isBulkBatchActive) {
@@ -1185,14 +1185,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case 'TRIGGER_CHROME_DOWNLOAD': {
       if (chrome.downloads && chrome.downloads.download) {
-        let safeFilename = (message.filename || 'trms/video.mp4').replace(/\\/g, '/');
+        let safeFilename = (message.filename || 'COURSES/video.mp4').replace(/\\/g, '/');
         // Ensure folder and file are cleanly formatted without leading/trailing slashes or duplicate slashes
         const parts = safeFilename.split('/').filter(Boolean);
-        let folder = parts.length > 1 ? parts.slice(0, parts.length - 1).join('/') : 'trms';
+
+        // Strip Windows drive letter (e.g. "D:" or "C:") so Chrome doesn't replace ':' with a space and create a "D  " folder
+        if (parts.length > 0 && /^[a-zA-Z]:$/.test(parts[0])) {
+          parts.shift();
+        }
+
+        let folder = parts.length > 1 ? parts.slice(0, parts.length - 1).join('/') : 'COURSES';
         let baseFile = parts[parts.length - 1] || 'video.mp4';
 
         // Windows path cleaning: remove invalid chars : * ? " < > | and trailing dots/spaces
-        folder = folder.replace(/[:*?"<>|]/g, ' ').replace(/[\s.]+\//g, '/').replace(/^[\s.]+|[\s.]+$/g, '').trim() || 'trms';
+        folder = folder.replace(/[:*?"<>|]/g, ' ').replace(/[\s.]+\//g, '/').replace(/^[\s.]+|[\s.]+$/g, '').trim() || 'COURSES';
         baseFile = baseFile.replace(/[:*?"<>|]/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').trim() || 'video.mp4';
         safeFilename = `${folder}/${baseFile}`;
 

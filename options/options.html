@@ -56,7 +56,7 @@
           <div class="form-label">
             <label>Storage Engine Priority</label>
             <span class="form-hint">
-              1. <b>Direct Disk Streaming (File System Access API)</b>: Streams directly to any folder on any drive (e.g. <code>D:\Courses</code>, external SSD) with zero C: drive sandboxing when selected.<br>
+              1. <b>Direct Disk Streaming (File System Access API)</b>: Streams directly to any folder on any drive (default: <code>D:\COURSES</code>, external SSD) with zero C: drive sandboxing.<br>
               2. <b>Chrome Downloads Fallback</b>: Writes inside Chrome's default download folder (<code>C:\Users\&lt;User&gt;\Downloads\&lt;folder&gt;</code>).
             </span>
           </div>
@@ -78,8 +78,8 @@
 
         <div class="form-row" style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: 8px; border-left: 3px solid #38bdf8;">
           <div style="font-size: 13px; color: #cbd5e1; line-height: 1.5;">
-            💡 <b>How to route ALL Chrome downloads to D: Drive by default:</b><br>
-            Open <code>chrome://settings/downloads</code> in your browser and change your default download location to <code>D:\</code>. Chrome will then automatically route all native downloads to your D: drive instead of C: drive.
+            💡 <b>How to route ALL Chrome downloads to D:\COURSES by default:</b><br>
+            Open <code>chrome://settings/downloads</code> in your browser and change your default download location to <code>D:\COURSES</code> (or <code>D:\</code>). Chrome will then automatically route all downloads straight to your D: drive instead of C: drive.
           </div>
         </div>
       </section>

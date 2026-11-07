@@ -7,7 +7,7 @@ console.log('Testing Disk Commit & Background Bulk Download Subsystem...');
 // 1. Verify onDeterminingFilename semantics
 {
   const pendingDownloads = new Map();
-  pendingDownloads.set('blob:test-url-1', 'trms/01 Orientation.mp4');
+  pendingDownloads.set('blob:test-url-1', 'COURSES/01 Orientation.mp4');
 
   function simulateOnDeterminingFilename(item, suggestCb) {
     let target = pendingDownloads.get(item.url);
@@ -38,7 +38,7 @@ console.log('Testing Disk Commit & Background Bulk Download Subsystem...');
   });
 
   assert.strictEqual(ret1, undefined, 'Must NEVER return true when calling suggest synchronously');
-  assert.deepStrictEqual(calledWith, { filename: 'trms/01 Orientation.mp4', conflictAction: 'uniquify' }, 'Must suggest exact clean relative path');
+  assert.deepStrictEqual(calledWith, { filename: 'COURSES/01 Orientation.mp4', conflictAction: 'uniquify' }, 'Must suggest exact clean relative path');
 
   let defaultCalled = false;
   const ret2 = simulateOnDeterminingFilename({ url: 'blob:unknown-url', filename: 'other.mp4' }, (arg) => {
@@ -178,16 +178,26 @@ console.log('Testing Disk Commit & Background Bulk Download Subsystem...');
   const filename = '01 Orientation Session.mp4';
 
   function resolveDestinationPath(folder, file) {
-    const cleanFolder = (folder || 'trms').replace(/^[\\\/]+|[\\\/]+$/g, '').trim();
+    let cleanFolder = (folder || 'COURSES').replace(/^[\\\/]+|[\\\/]+$/g, '').trim();
+    // Strip drive letter if present
+    const parts = cleanFolder.split(/[\\\/]+/).filter(Boolean);
+    if (parts.length > 0 && /^[a-zA-Z]:$/.test(parts[0])) {
+      parts.shift();
+    }
+    cleanFolder = parts.join('/') || 'COURSES';
     return cleanFolder ? `${cleanFolder}/${file}` : file;
   }
 
   const resolvedRelativePath = resolveDestinationPath(selectedStorageFolder, filename);
   assert.strictEqual(resolvedRelativePath, 'React_Mastery_2026/01 Orientation Session.mp4');
 
+  // Verify Windows drive letter stripping (D:/COURSES -> COURSES)
+  const drivePath = resolveDestinationPath('D:\\COURSES', filename);
+  assert.strictEqual(drivePath, 'COURSES/01 Orientation Session.mp4', 'Drive letter D: must be cleanly stripped for relative path');
+
   // Verify default fallback if no folder selected
   const defaultPath = resolveDestinationPath('', filename);
-  assert.strictEqual(defaultPath, 'trms/01 Orientation Session.mp4');
+  assert.strictEqual(defaultPath, 'COURSES/01 Orientation Session.mp4');
 
   // Verify Chrome onDeterminingFilename suggestion preserves selected folder
   let suggested = null;
@@ -267,20 +277,18 @@ console.log('Testing Disk Commit & Background Bulk Download Subsystem...');
 {
   function formatStorageDisplay(handleName, savedFolderName, isDirectFsa) {
     if (isDirectFsa && (handleName || savedFolderName)) {
-      return `📁 [Direct Disk] ${handleName || savedFolderName}`;
+      return `📁 [Direct Disk] D:\\${handleName || savedFolderName}`;
     }
-    if (savedFolderName && savedFolderName !== 'trms' && savedFolderName !== 'CourseVault') {
-      return `📁 [Downloads] ${savedFolderName}`;
-    }
-    return `📁 Downloads/trms/`;
+    const folder = (savedFolderName && savedFolderName !== 'trms' && savedFolderName !== 'CourseVault') ? savedFolderName : 'COURSES';
+    return `📁 D:\\${folder}`;
   }
 
   // D: drive chosen with FSA
-  assert.strictEqual(formatStorageDisplay('MyDdriveCourses', 'MyDdriveCourses', true), '📁 [Direct Disk] MyDdriveCourses');
+  assert.strictEqual(formatStorageDisplay('COURSES', 'COURSES', true), '📁 [Direct Disk] D:\\COURSES');
   // Chrome downloads subfolder
-  assert.strictEqual(formatStorageDisplay(null, 'CustomSubfolder', false), '📁 [Downloads] CustomSubfolder');
-  // Default trms
-  assert.strictEqual(formatStorageDisplay(null, 'trms', false), '📁 Downloads/trms/');
+  assert.strictEqual(formatStorageDisplay(null, 'CustomSubfolder', false), '📁 D:\\CustomSubfolder');
+  // Default COURSES
+  assert.strictEqual(formatStorageDisplay(null, 'COURSES', false), '📁 D:\\COURSES');
 
   console.log('✔ Storage path transparency & drive display formatting verified!');
 }
