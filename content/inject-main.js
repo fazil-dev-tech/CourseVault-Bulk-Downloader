@@ -28,6 +28,67 @@
     }
   });
 
+  // Helper to invoke React 17/18 internal component event handlers directly
+  function invokeReactFiber(domNode) {
+    let curr = domNode;
+    let depth = 0;
+    while (curr && depth < 6) {
+      const keys = Object.keys(curr);
+      for (const k of keys) {
+        if (k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$')) {
+          const props = curr[k];
+          if (props) {
+            if (typeof props.onClick === 'function') {
+              try { props.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
+            }
+            if (typeof props.onSelect === 'function') {
+              try { props.onSelect({ target: curr }); } catch(err) {}
+            }
+            if (typeof props.onPlay === 'function') {
+              try { props.onPlay({ target: curr }); } catch(err) {}
+            }
+          }
+        }
+        if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
+          const fiber = curr[k];
+          if (fiber && fiber.memoizedProps) {
+            if (typeof fiber.memoizedProps.onClick === 'function') {
+              try { fiber.memoizedProps.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
+            }
+            if (typeof fiber.memoizedProps.onPlay === 'function') {
+              try { fiber.memoizedProps.onPlay({ target: curr }); } catch(err) {}
+            }
+          }
+        }
+      }
+      curr = curr.parentElement;
+      depth++;
+    }
+  }
+
+  // Helper to dispatch clean, comprehensive event sequence
+  function clickNode(node) {
+    if (!node) return;
+    try { node.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch(err) {}
+    const rect = node.getBoundingClientRect ? node.getBoundingClientRect() : { left: 0, top: 0, width: 20, height: 20 };
+    const cx = Math.max(1, Math.round(rect.left + (rect.width > 0 ? rect.width / 2 : 10)));
+    const cy = Math.max(1, Math.round(rect.top + (rect.height > 0 ? rect.height / 2 : 10)));
+    const opts = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy };
+
+    try { node.dispatchEvent(new PointerEvent('pointerover', opts)); } catch(err) {}
+    try { node.dispatchEvent(new MouseEvent('mouseover', opts)); } catch(err) {}
+    try { node.dispatchEvent(new PointerEvent('pointerenter', opts)); } catch(err) {}
+    try { node.dispatchEvent(new MouseEvent('mouseenter', opts)); } catch(err) {}
+    try { node.dispatchEvent(new PointerEvent('pointerdown', { ...opts, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 })); } catch(err) {}
+    try { node.dispatchEvent(new MouseEvent('mousedown', { ...opts, buttons: 1 })); } catch(err) {}
+    try { if (typeof node.focus === 'function') node.focus(); } catch(err) {}
+    try { node.dispatchEvent(new PointerEvent('pointerup', { ...opts, pointerId: 1, pointerType: 'mouse', isPrimary: true })); } catch(err) {}
+    try { node.dispatchEvent(new MouseEvent('mouseup', opts)); } catch(err) {}
+    try { node.dispatchEvent(new MouseEvent('click', { ...opts, detail: 1 })); } catch(err) {}
+    try { if (typeof node.click === 'function') node.click(); } catch(err) {}
+    invokeReactFiber(node);
+  }
+
   // Direct In-Page Player Play Trigger (Unmutes & plays Video.js, JWPlayer, Hls.js, or HTML5 video)
   window.addEventListener('CourseVault:Trigger_Main_Play', () => {
     try {
@@ -68,7 +129,7 @@
         } catch (e) {}
       });
 
-      // 4. Click all visible play buttons / overlays and bottom bar play buttons
+      // 4. Click all visible play buttons / overlays, bottom control bars, and SVG play icons
       const playSelectors = [
         '.vjs-big-play-button', '.vjs-play-control',
         '.plyr__control--overlaid', '[data-plyr="play"]',
@@ -77,16 +138,22 @@
         '[data-action="play"]', '[data-purpose*="play"]',
         '.play-btn', '.player-play', '.video-play', '.play-button',
         'button.play', '[role="button"][aria-label*="play" i]',
-        // Bottom player bar play buttons (with green icon or SVG polygon)
-        '[class*="player" i] button svg', '[class*="bottom" i] button svg',
-        'button svg polygon, button [class*="play" i]'
+        // Universal bottom player bar play controls and SVG play triangles
+        '[class*="bottom" i] [class*="play" i]',
+        '[class*="footer" i] [class*="play" i]',
+        '[class*="player" i] [class*="play" i]',
+        '[class*="playback" i] [class*="play" i]',
+        '[class*="control" i] [class*="play" i]',
+        'button svg polygon', 'button svg path',
+        '[role="button"] svg polygon', '[role="button"] svg path',
+        'svg[class*="play" i]', 'div[class*="play" i] svg', 'span[class*="play" i] svg'
       ];
+
       playSelectors.forEach(sel => {
         try {
           document.querySelectorAll(sel).forEach(el => {
-            const btn = el.closest('button, [role="button"]') || el;
-            btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-            if (typeof btn.click === 'function') btn.click();
+            const btn = el.closest('button, [role="button"], a, div[class*="play" i], span[class*="play" i]') || el;
+            clickNode(btn);
           });
         } catch (e) {}
       });
@@ -101,52 +168,6 @@
       const targetTitle = (e.detail.title || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
       const orderRegex = new RegExp(`^\\s*#?\\s*0*${targetOrder}\\b`, 'i');
       const titleWords = targetTitle.split(/\s+/).filter(w => w.length > 2);
-
-      // Helper to invoke React internal component event handlers directly
-      function invokeReactFiber(domNode) {
-        let curr = domNode;
-        let depth = 0;
-        while (curr && depth < 6) {
-          const keys = Object.keys(curr);
-          for (const k of keys) {
-            if (k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$')) {
-              const props = curr[k];
-              if (props) {
-                if (typeof props.onClick === 'function') {
-                  try { props.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
-                }
-                if (typeof props.onSelect === 'function') {
-                  try { props.onSelect({ target: curr }); } catch(err) {}
-                }
-              }
-            }
-            if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
-              const fiber = curr[k];
-              if (fiber && fiber.memoizedProps) {
-                if (typeof fiber.memoizedProps.onClick === 'function') {
-                  try { fiber.memoizedProps.onClick({ preventDefault: () => {}, stopPropagation: () => {}, target: curr, currentTarget: curr }); } catch(err) {}
-                }
-              }
-            }
-          }
-          curr = curr.parentElement;
-          depth++;
-        }
-      }
-
-      // Helper to dispatch clean click events
-      function clickNode(node) {
-        if (!node) return;
-        try { node.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch(err) {}
-        const opts = { bubbles: true, cancelable: true, composed: true, view: window };
-        try { node.dispatchEvent(new PointerEvent('pointerdown', opts)); } catch(err) {}
-        try { node.dispatchEvent(new MouseEvent('mousedown', opts)); } catch(err) {}
-        try { node.dispatchEvent(new PointerEvent('pointerup', opts)); } catch(err) {}
-        try { node.dispatchEvent(new MouseEvent('mouseup', opts)); } catch(err) {}
-        try { node.dispatchEvent(new MouseEvent('click', opts)); } catch(err) {}
-        try { if (typeof node.click === 'function') node.click(); } catch(err) {}
-        invokeReactFiber(node);
-      }
 
       // Search for candidate row
       let targetRow = document.querySelector(`[data-cv-order="${targetOrder}"]`);
@@ -174,11 +195,24 @@
       }
 
       if (targetRow) {
+        // Expand parent details/accordion if collapsed
+        const parentAccordion = targetRow.closest('details:not([open]), [aria-expanded="false"], [class*="accordion" i]:not([class*="open" i]):not([class*="active" i])');
+        if (parentAccordion) {
+          if (parentAccordion.tagName === 'DETAILS') parentAccordion.open = true;
+          else clickNode(parentAccordion);
+        }
+
+        // Click row and any inner clickable anchor/button
         clickNode(targetRow);
-        // Trigger video play after a brief delay for component mounting
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('CourseVault:Trigger_Main_Play'));
-        }, 300);
+        const innerClickable = targetRow.querySelector('a, button, [role="button"]');
+        if (innerClickable && innerClickable !== targetRow) {
+          clickNode(innerClickable);
+        }
+
+        // Multi-stage play trigger to accommodate Single Page Application component mount delays
+        setTimeout(() => window.dispatchEvent(new CustomEvent('CourseVault:Trigger_Main_Play')), 250);
+        setTimeout(() => window.dispatchEvent(new CustomEvent('CourseVault:Trigger_Main_Play')), 800);
+        setTimeout(() => window.dispatchEvent(new CustomEvent('CourseVault:Trigger_Main_Play')), 1600);
       }
     } catch (e) {}
   });

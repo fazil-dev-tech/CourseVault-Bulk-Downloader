@@ -425,13 +425,12 @@ export async function downloadHLSStream({
   let finalBytes;
   if (initBytes) {
     finalBytes = assembleFMP4(initBytes, segmentBuffers);
+    segmentBuffers.length = 0;
   } else {
-    finalBytes = TSPacketParser.concatenateSegments(segmentBuffers);
-    finalBytes = transmuxTSToMP4(finalBytes, totalDurationSec);
+    const rawTS = TSPacketParser.concatenateSegments(segmentBuffers);
+    segmentBuffers.length = 0; // Clear individual chunk arrays immediately before transmuxing to halve memory usage
+    finalBytes = transmuxTSToMP4(rawTS, totalDurationSec);
   }
-
-  // Immediately clear segment buffers array to free memory before returning
-  segmentBuffers.length = 0;
 
   return {
     bytes: finalBytes,

@@ -183,6 +183,7 @@ async function handleDownloadItem(item, settings) {
     let computedChecksum = '';
     let streamDurationSec = 0;
     let usedDownloadsFallback = false;
+    let dlResult = null;
 
     // Branch by source kind
     if (source.kind === 'hls' || source.url.includes('.m3u8')) {
@@ -215,6 +216,7 @@ async function handleDownloadItem(item, settings) {
       actualSize = fileBytes.byteLength;
       streamDurationSec = hlsResult.totalDurationSec || 0;
       computedChecksum = await calculateSHA256(fileBytes);
+      hlsResult.bytes = null; // Free duplicate reference immediately
 
     } else {
       // Direct File Download
@@ -234,7 +236,7 @@ async function handleDownloadItem(item, settings) {
         }
       }
 
-      const dlResult = await downloader.downloadFile({
+      dlResult = await downloader.downloadFile({
         url: source.url,
         headers: source.headers || {},
         fileWriter: writer,
@@ -378,6 +380,7 @@ async function handleDownloadItem(item, settings) {
 
     const savedFolderName = await getTargetFolderName();
     const destinationFolder = (dirHandle && !usedDownloadsFallback && dirHandle.name) ? dirHandle.name : savedFolderName;
+    const verifiedDiskPath = (downloadResult && downloadResult.filename) ? downloadResult.filename : '';
 
     // Update Item to VERIFIED
     await queueManager.updateItem(item.id, {
@@ -385,6 +388,7 @@ async function handleDownloadItem(item, settings) {
       filename,
       actualSize,
       destinationFolder,
+      diskPath: verifiedDiskPath,
       downloadId: lastDownloadId,
       actualDurationSec: verification.actualDurationSec,
       checksum: computedChecksum,
@@ -396,6 +400,7 @@ async function handleDownloadItem(item, settings) {
       filename,
       actualSize,
       destinationFolder,
+      diskPath: verifiedDiskPath,
       downloadId: lastDownloadId,
       actualDurationSec: verification.actualDurationSec,
       checksum: computedChecksum
@@ -410,8 +415,9 @@ async function handleDownloadItem(item, settings) {
       }
       dlResult = null;
     }
+    downloadResult = null;
 
-    return { verified: true, status: QueueItemStatus.VERIFIED, filename, destinationFolder, downloadId: lastDownloadId };
+    return { verified: true, status: QueueItemStatus.VERIFIED, filename, destinationFolder, diskPath: verifiedDiskPath, downloadId: lastDownloadId };
 
   } catch (err) {
     fileBytes = null;

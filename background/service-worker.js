@@ -603,6 +603,10 @@ async function activateLectureInMainWorld(tabId, order, title, pageUrl) {
           }
 
           clickEl(rowEl);
+          const innerClickable = rowEl.querySelector('a, button, [role="button"]');
+          if (innerClickable && innerClickable !== rowEl) {
+            clickEl(innerClickable);
+          }
 
           function triggerPlay() {
             document.querySelectorAll('video, audio').forEach(v => {
@@ -627,20 +631,23 @@ async function activateLectureInMainWorld(tabId, order, title, pageUrl) {
               'button[aria-label*="play" i], button[title*="play" i], [data-action="play"], [data-purpose*="play"], ' +
               '.play-btn, .player-play, .video-play, .play-button, button.play, [role="button"][aria-label*="play" i], ' +
               '.vjs-big-play-button, .vjs-play-control, .plyr__control--overlaid, [data-plyr="play"], ' +
-              '[class*="player" i] button svg, [class*="bottom" i] button svg, button svg polygon, button [class*="play" i]'
+              '[class*="bottom" i] [class*="play" i], [class*="footer" i] [class*="play" i], [class*="player" i] [class*="play" i], ' +
+              '[class*="playback" i] [class*="play" i], [class*="control" i] [class*="play" i], ' +
+              'button svg polygon, button svg path, [role="button"] svg polygon, [role="button"] svg path, ' +
+              'svg[class*="play" i], div[class*="play" i] svg, span[class*="play" i] svg'
             );
             playButtons.forEach(btn => {
               try {
-                const target = btn.closest('button, [role="button"]') || btn;
-                target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                if (typeof target.click === 'function') target.click();
+                const target = btn.closest('button, [role="button"], a, div[class*="play" i], span[class*="play" i]') || btn;
+                clickEl(target);
               } catch(e) {}
             });
           }
 
           triggerPlay();
-          setTimeout(triggerPlay, 400);
-          setTimeout(triggerPlay, 1000);
+          setTimeout(triggerPlay, 300);
+          setTimeout(triggerPlay, 800);
+          setTimeout(triggerPlay, 1600);
 
           return { success: true, rowFound: true };
         }
@@ -778,11 +785,14 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         attempts++;
         await new Promise(r => setTimeout(r, 400));
 
-        // Re-trigger player play every ~1.2s to trigger newly rendered player DOM components
+        // Re-trigger player play every ~1.2s to trigger newly rendered player DOM components in both isolated and MAIN worlds
         if (attempts % 3 === 0) {
           try {
             chrome.tabs.sendMessage(tabId, { type: 'TRIGGER_ACTIVE_PLAYER_PLAY' }, () => {});
           } catch (e) {}
+          if (attempts === 3 || attempts === 6) {
+            activateLectureInMainWorld(tabId, targetItem.order, targetItem.title, targetItem.pageUrl).catch(() => {});
+          }
         }
 
         // 1. Check if network sniffer captured any stream for this tab since play started
@@ -913,8 +923,8 @@ async function processQueue() {
         await ensureOffscreenDocument();
       } else {
         completedBatchCounter++;
-        // Proactive process recycling: every 15 completed downloads when idle, refresh offscreen renderer to reset RAM to 0
-        if (completedBatchCounter % 15 === 0 && runningDownloadsCount === 0) {
+        // Proactive process recycling: every 10 completed downloads, refresh offscreen renderer to completely purge OS memory allocations
+        if (completedBatchCounter % 10 === 0 && runningDownloadsCount <= 1) {
           await recycleOffscreenDocument();
           await ensureOffscreenDocument();
         }

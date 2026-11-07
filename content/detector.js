@@ -1182,7 +1182,7 @@
         } catch(e) {}
       });
 
-      // 2. Click all player play buttons / overlays
+      // 2. Click all player play buttons / overlays, bottom bars, and SVG play icons
       const playButtonSelectors = [
         '.vjs-big-play-button', '.vjs-play-control',
         '.plyr__control--overlaid', '[data-plyr="play"]',
@@ -1191,13 +1191,23 @@
         '[data-action="play"]', '[data-purpose*="play"]',
         '.play-btn', '.player-play', '.video-play', '.play-button',
         '.player-poster', '.video-poster',
-        'button.play', '[role="button"][aria-label*="play" i]'
+        'button.play', '[role="button"][aria-label*="play" i]',
+        // Universal bottom bar play buttons and SVG icons
+        '[class*="bottom" i] [class*="play" i]',
+        '[class*="footer" i] [class*="play" i]',
+        '[class*="player" i] [class*="play" i]',
+        '[class*="playback" i] [class*="play" i]',
+        '[class*="control" i] [class*="play" i]',
+        'button svg polygon', 'button svg path',
+        '[role="button"] svg polygon', '[role="button"] svg path',
+        'svg[class*="play" i]', 'div[class*="play" i] svg', 'span[class*="play" i] svg'
       ];
 
       playButtonSelectors.forEach(sel => {
         try {
           document.querySelectorAll(sel).forEach(btn => {
-            clickElementThoroughly(btn);
+            const target = btn.closest('button, [role="button"], a, div[class*="play" i], span[class*="play" i]') || btn;
+            clickElementThoroughly(target);
             playedAny = true;
           });
         } catch(e) {}
@@ -1225,8 +1235,8 @@
       const targetOrder = message.order;
       const targetTitle = (message.title || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
 
-      // Quick filter: If the item title clearly indicates a non-video quiz, practice question, or text reading
-      const isNonVideoTitle = /\b(practice\s*q(?:s|uestions?)?|quiz(?:zes)?|assignment|mcq|test|cheat\s*sheet|reading|notes?|article|problem\s*set)\b/i.test(message.title || '');
+      // Quick filter: Only skip when the item title clearly and unambiguously indicates an interactive quiz, practice questions, or graded assignment
+      const isNonVideoTitle = /\b(practice\s*q(?:s|uestions?)?|module\s*quiz|chapter\s*quiz|mcq\s*quiz|graded\s*assignment|cheat\s*sheet|reading\s*material|problem\s*set)\b/i.test(message.title || '');
       if (isNonVideoTitle) {
         sendResponse({ success: false, isNonVideo: true, reason: 'Non-video curriculum item (Quiz / Practice / Reading)' });
         return true;

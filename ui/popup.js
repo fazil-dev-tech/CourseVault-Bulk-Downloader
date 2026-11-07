@@ -699,9 +699,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       capturedSection.style.display = 'block';
       if (capturedCount) capturedCount.textContent = readyItems.length;
       capturedVideosContainer.innerHTML = '';
+      const capturedFrag = document.createDocumentFragment();
       readyItems.forEach((it, idx) => {
-        capturedVideosContainer.appendChild(createVideoRow(it, idx, true));
+        capturedFrag.appendChild(createVideoRow(it, idx, true));
       });
+      capturedVideosContainer.appendChild(capturedFrag);
     } else if (capturedSection) {
       capturedSection.style.display = 'none';
       if (capturedVideosContainer) capturedVideosContainer.innerHTML = '';
@@ -727,9 +729,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const filtered = query ? items.filter(it => (it.title || '').toLowerCase().includes(query)) : items;
 
     videosContainer.innerHTML = '';
+    const playlistFrag = document.createDocumentFragment();
     filtered.forEach((it, idx) => {
-      videosContainer.appendChild(createVideoRow(it, idx, false));
+      playlistFrag.appendChild(createVideoRow(it, idx, false));
     });
+    videosContainer.appendChild(playlistFrag);
 
     updateSelectionUI();
   }
@@ -1138,10 +1142,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('active-dl-bar').style.width = '100%';
         document.getElementById('active-dl-bar').style.background = '#10b981';
         document.getElementById('active-dl-percent').textContent = '100% Verified';
-        const folder = msg.destinationFolder || 'Downloads/trms';
+        const folder = msg.diskPath ? msg.diskPath : (msg.destinationFolder || 'Downloads/trms');
         document.getElementById('active-dl-bytes').innerHTML = `
-          <span>📁 Saved to <strong>${escapeHtml(folder)}/</strong></span>
-          ${msg.downloadId ? `<button id="btn-show-in-folder-live" style="margin-left:8px;padding:2px 8px;font-size:11px;background:#059669;color:#fff;border:none;border-radius:4px;cursor:pointer;">Show in folder</button>` : ''}
+          <span>📁 Saved to <strong>${escapeHtml(folder)}</strong></span>
+          ${msg.downloadId ? `<button id="btn-show-in-folder-live" style="margin-left:8px;padding:3px 10px;font-size:11px;font-weight:600;background:#059669;color:#fff;border:none;border-radius:4px;cursor:pointer;">Show in folder</button>` : ''}
         `;
         const btnShowLive = document.getElementById('btn-show-in-folder-live');
         if (btnShowLive && msg.downloadId) {
@@ -1236,6 +1240,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 });
