@@ -71,35 +71,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const dirHandle = await getDirectoryHandle('default');
       if (dirHandle && dirHandle.name) {
-        folderStatusText.textContent = `📁 [Disk] D:\\${dirHandle.name}/`;
+        folderStatusText.textContent = `📁 [Direct Disk] ${dirHandle.name}/`;
         folderStatusText.style.color = '#34d399';
-        folderStatusText.title = `Direct disk streaming enabled to selected folder: D:\\${dirHandle.name}`;
+        folderStatusText.title = `Direct disk streaming enabled to selected folder: ${dirHandle.name}`;
         return;
       }
     } catch (e) { }
 
     try {
       const customPath = await getCustomTargetFolder();
-      if (customPath) {
+      if (customPath && customPath !== 'D:\\COURSES') {
         const cleanPath = customPath.replace(/^[\\\/]+|[\\\/]+$/g, '');
         const display = /^[a-zA-Z]:/.test(cleanPath) ? cleanPath : `D:\\${cleanPath}`;
         folderStatusText.textContent = `📁 ${display}/`;
-        folderStatusText.style.color = '#34d399';
+        folderStatusText.style.color = '#38bdf8';
         folderStatusText.title = `Target destination path: ${display}`;
         return;
       }
     } catch (e) { }
 
-    try {
-      const savedName = await getTargetFolderName();
-      const folderName = (savedName && savedName !== 'trms' && savedName !== 'CourseVault') ? savedName : 'COURSES';
-      folderStatusText.textContent = `📁 D:\\${folderName}/`;
-      folderStatusText.style.color = '#34d399';
-      folderStatusText.title = `Target download destination: D:\\${folderName}`;
-    } catch (e) {
-      folderStatusText.textContent = `📁 D:\\COURSES/`;
-      folderStatusText.style.color = '#34d399';
-    }
+    folderStatusText.textContent = `📁 Select D:\\COURSES`;
+    folderStatusText.style.color = '#38bdf8';
+    folderStatusText.title = `Click to connect your D:\\COURSES folder so videos save directly to D:`;
   }
   await refreshFolderDisplay();
 
@@ -112,7 +105,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       btnPopupFolder.classList.remove('locked');
       btnPopupFolder.style.opacity = '1';
       btnPopupFolder.style.cursor = 'pointer';
-      btnPopupFolder.title = isLocked ? 'Browse folder on disk (Downloads active - applies to upcoming items)' : 'Browse and pick folder on disk';
+      btnPopupFolder.title = isLocked ? 'Browse folder on disk (Downloads active - applies to upcoming items)' : 'Browse and pick folder on disk (C: drive or any folder)';
       btnPopupFolder.innerHTML = '📁 Browse';
     }
     const btnCustomPath = document.getElementById('btn-popup-custom-path');
@@ -121,13 +114,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       btnCustomPath.classList.remove('locked');
       btnCustomPath.style.opacity = '1';
       btnCustomPath.style.cursor = 'pointer';
-      btnCustomPath.title = isLocked ? 'Set custom destination path (Downloads active - applies to upcoming items)' : 'Set custom destination path';
+      btnCustomPath.title = isLocked ? 'Set custom destination path (Downloads active - applies to upcoming items)' : 'Set custom destination path on D: drive';
     }
     if (folderStatusText) {
       folderStatusText.classList.remove('locked');
       folderStatusText.classList.add('clickable');
       folderStatusText.style.cursor = 'pointer';
-      folderStatusText.title = isLocked ? 'Click to edit custom destination path (Downloads active)' : 'Click to edit custom destination path';
+      folderStatusText.title = isLocked ? 'Click to select destination path (Downloads active)' : 'Click to select D:\\COURSES folder on disk';
     }
   }
 
@@ -159,10 +152,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       const handle = await pickTargetDirectory(true);
       if (handle) {
         await refreshFolderDisplay();
+        alert(`✔ Connected to "${handle.name}" on disk!\nDirect disk writing to D:\\${handle.name} is now active.`);
       }
     } catch (err) {
       if (err && err.name !== 'AbortError') {
-        const fallback = prompt(`Folder browser error: ${err.message}\n\nEnter custom folder or drive path directly (e.g., D:\\COURSES):`, 'D:\\COURSES');
+        const fallback = prompt(`Folder browser notice: ${err.message}\n\nEnter custom folder name or path (e.g. D:\\COURSES):\n(Note: To save directly to D:\\ without dialogs, also set Chrome's download location to D:\\ in chrome://settings/downloads)`, 'D:\\COURSES');
         if (fallback !== null && fallback.trim() !== '') {
           await setCustomTargetFolder(fallback.trim());
           await refreshFolderDisplay();
@@ -186,9 +180,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     } catch (e) {}
 
+    // First attempt to open folder picker to bind physical disk handle
+    try {
+      const handle = await pickTargetDirectory(true);
+      if (handle) {
+        await refreshFolderDisplay();
+        alert(`✔ Connected to "${handle.name}" on disk!\nDirect disk writing to D:\\${handle.name} is now active.`);
+        return;
+      }
+    } catch (pickerErr) {
+      if (pickerErr && pickerErr.name === 'AbortError') return;
+    }
+
     const current = await getCustomTargetFolder();
     const input = prompt(
-      'Enter custom destination folder or drive path (e.g., D:\\COURSES or D:\\MyVideos):',
+      'Enter custom destination folder or drive path (e.g., D:\\COURSES or D:\\MyVideos):\n\nImportant: To make Chrome save files directly to D:\\ without C: drive sandboxing, make sure your Chrome Download Location in chrome://settings/downloads is set to D:\\ (or D:\\COURSES).',
       current || 'D:\\COURSES'
     );
     if (input !== null && input.trim() !== '') {
@@ -201,6 +207,37 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnPopupCustom = document.getElementById('btn-popup-custom-path');
   if (btnPopupCustom) btnPopupCustom.addEventListener('click', handleCustomPathPrompt);
   if (folderStatusText) folderStatusText.addEventListener('click', handleCustomPathPrompt);
+
+  // Direct disk commit listener in popup (writes directly to D: when popup is open)
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === 'COMMIT_FILE_FROM_BLOB_URL') {
+      (async () => {
+        try {
+          const handle = await getDirectoryHandle('default');
+          if (!handle) {
+            sendResponse({ success: false, error: 'No directory handle in popup' });
+            return;
+          }
+          const fileHandle = await handle.getFileHandle(message.filename, { create: true });
+          const writable = await fileHandle.createWritable();
+          const resp = await fetch(message.blobUrl);
+          if (resp.body && typeof resp.body.pipeTo === 'function') {
+            await resp.body.pipeTo(writable);
+          } else {
+            const buf = await resp.arrayBuffer();
+            await writable.write(buf);
+            await writable.close();
+          }
+          console.log(`[Popup] Direct disk commit successful for ${message.filename}`);
+          sendResponse({ success: true, folderName: handle.name });
+        } catch (err) {
+          console.warn('[Popup] Direct disk commit failed:', err);
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+  });
 
   // Load ON / OFF state
   chrome.storage.local.get(['extensionEnabled'], (res) => {
@@ -1077,7 +1114,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#2563eb';
         document.getElementById('active-dl-title').textContent = info.currentTitle;
-        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (30s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
+        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (10s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
         const pct = total ? Math.round((scanned / total) * 100) : 0;
         document.getElementById('active-dl-bar').style.width = `${Math.max(5, pct)}%`;
         document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';

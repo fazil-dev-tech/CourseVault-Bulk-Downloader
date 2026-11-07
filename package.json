@@ -1,6 +1,6 @@
 {
   "name": "coursevault-bulk-downloader",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Chrome Extension (Manifest V3) for high-speed, verified bulk video course backups with exact playlist ordering.",
   "type": "module",
   "scripts": {

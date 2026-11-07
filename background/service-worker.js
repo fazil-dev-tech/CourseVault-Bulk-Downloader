@@ -788,6 +788,11 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
     for (let i = 0; i < pendingItems.length; i++) {
       if (!isBulkBatchActive) break;
 
+      // Keep course tab active to prevent Chrome from throttling background timers or blocking media autoplay
+      try {
+        await chrome.tabs.update(tabId, { active: true });
+      } catch (e) {}
+
       const targetItem = pendingItems[i];
       const entry = bulkCheatSheet.items.find(it => it.order === targetItem.order && it.title === targetItem.title) || {
         index: i + 1,
@@ -858,7 +863,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       lastCapturedMediaMap.delete(tabId); // Fresh state for this lesson capture
       const startCaptureTimestamp = Date.now();
       const videoClickTimestamp = Date.now();
-      const CLICK_SETTLE_DELAY_MS = 30000; // Guaranteed 30 seconds delay after video is clicked auto
+      const CLICK_SETTLE_DELAY_MS = 10000; // Guaranteed 10 seconds delay after video is clicked auto
 
       // Trigger via isolated world message
       const playRes = await new Promise((resolve) => {
@@ -912,8 +917,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      // 30-second waiting window per video (75 attempts * 400ms = 30.0s)
-      const maxAttempts = 75;
+      // 10-second waiting window per video (25 attempts * 400ms = 10.0s)
+      const maxAttempts = 25;
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
@@ -929,6 +934,16 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
           }
         }
 
+        // Fallback: If after ~2.8s in-page clicking hasn't triggered a stream, navigate tab directly to lesson URL
+        if (attempts === 7 && !capturedStream && targetItem.pageUrl && targetItem.pageUrl.startsWith('http')) {
+          try {
+            const tabInfo = await chrome.tabs.get(tabId);
+            if (tabInfo && tabInfo.url !== targetItem.pageUrl && !targetItem.pageUrl.includes('#')) {
+              await chrome.tabs.update(tabId, { url: targetItem.pageUrl });
+            }
+          } catch (e) {}
+        }
+
         // 1. Check if network sniffer captured any stream for this tab since play started
         const latestCaptured = lastCapturedMediaMap.get(tabId);
         if (latestCaptured && latestCaptured.timestamp >= startCaptureTimestamp - 300 && latestCaptured.url) {
@@ -942,6 +957,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         if (newStream && newStream.url) {
           capturedStream = newStream;
           break;
+        }
+
+        // Fallback: If after ~7.2s no new stream was recognized, use latest active media on tab
+        if (attempts >= 18 && !capturedStream) {
+          const fallbackMedia = tabMediaMap.get(tabId) || [];
+          if (fallbackMedia.length > 0 && fallbackMedia[fallbackMedia.length - 1]?.url) {
+            capturedStream = fallbackMedia[fallbackMedia.length - 1];
+            break;
+          }
         }
       }
 
@@ -969,15 +993,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         isQueueRunning = true;
         processQueue();
       } else {
-        // Capture timed out after 30 seconds - mark in cheat sheet so it is never lost
-        console.warn(`[ServiceWorker] Stream capture timed out (30s window) for lesson "${targetItem.title}"`);
+        // Capture timed out after 10 seconds - mark in cheat sheet so it is never lost
+        console.warn(`[ServiceWorker] Stream capture timed out (10s window) for lesson "${targetItem.title}"`);
         currentBulkBatchInfo.failedCapture = (currentBulkBatchInfo.failedCapture || 0) + 1;
         entry.status = 'timeout';
         bulkCheatSheet.timeoutCount = bulkCheatSheet.items.filter(it => it.status === 'timeout').length;
         await saveCheatSheet();
       }
 
-      // Explicit 30 seconds delay after video is clicked auto
+      // Explicit 10 seconds delay after video is clicked auto
       // Allows the player to fully buffer, stabilize, and prevents rate-limiting / race conditions
       const elapsedSinceClick = Date.now() - videoClickTimestamp;
       if (elapsedSinceClick < CLICK_SETTLE_DELAY_MS && isBulkBatchActive) {
@@ -1151,15 +1175,40 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'REQUEST_TAB_DISK_COMMIT': {
-      // Direct disk streaming via active extension tab (only if tab is already open by user, never auto-spawned)
+      // Direct disk streaming via active extension view (popup, options, or active tab)
       (async () => {
         try {
-          const dashboardUrl = chrome.runtime.getURL('ui/dashboard.html');
-          let tabs = await chrome.tabs.query({ url: `${dashboardUrl}*` });
-          let targetTab = tabs && tabs.length > 0 ? tabs[0] : null;
+          // 1. Try sending directly to runtime views (popup, options)
+          let handled = false;
+          try {
+            const runtimeRes = await new Promise((resolve) => {
+              chrome.runtime.sendMessage({
+                type: 'COMMIT_FILE_FROM_BLOB_URL',
+                filename: message.filename,
+                blobUrl: message.blobUrl
+              }, (res) => {
+                if (chrome.runtime.lastError || !res || !res.success) {
+                  resolve(null);
+                } else {
+                  resolve(res);
+                }
+              });
+            });
+            if (runtimeRes && runtimeRes.success) {
+              handled = true;
+              sendResponse(runtimeRes);
+              return;
+            }
+          } catch (e) {}
 
-          if (targetTab && targetTab.id) {
-            chrome.tabs.sendMessage(targetTab.id, {
+          // 2. Try any open extension tab
+          const dashboardUrl = chrome.runtime.getURL('ui/dashboard.html');
+          const optionsUrl = chrome.runtime.getURL('options/options.html');
+          let tabs = await chrome.tabs.query({});
+          let extTab = tabs && tabs.find(t => t.url && (t.url.startsWith(dashboardUrl) || t.url.startsWith(optionsUrl)));
+
+          if (extTab && extTab.id) {
+            chrome.tabs.sendMessage(extTab.id, {
               type: 'COMMIT_FILE_FROM_BLOB_URL',
               filename: message.filename,
               blobUrl: message.blobUrl
@@ -1171,7 +1220,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               }
             });
           } else {
-            sendResponse({ success: false, error: 'No Dashboard tab open - using background download fallback' });
+            sendResponse({ success: false, error: 'No active extension window open for direct disk commit' });
           }
         } catch (err) {
           sendResponse({ success: false, error: err.message });

@@ -421,7 +421,7 @@ async function handleDownloadItem(item, settings) {
       ? `📁 [Direct Disk] D:\\${(dirHandle && dirHandle.name) || savedFolderName || 'COURSES'}`
       : storageMethod === 'tab_fsa'
       ? `📁 [Direct Disk] D:\\${savedFolderName || (dirHandle && dirHandle.name) || 'COURSES'}`
-      : `📁 D:\\${savedFolderName || 'COURSES'}`;
+      : `📁 [Downloads] ${savedFolderName || 'COURSES'}`;
     const verifiedDiskPath = (downloadResult && downloadResult.filename) ? downloadResult.filename : '';
 
     // Update Item to VERIFIED

@@ -296,21 +296,13 @@ export class FileSystemWriter {
   async writeDirect(data) {
     if (!this.dirHandle) return false;
     try {
-      if (this.dirHandle.queryPermission) {
-        try {
-          const perm = await this.dirHandle.queryPermission({ mode: 'readwrite' });
-          if (perm !== 'granted' && this.dirHandle.requestPermission) {
-            await this.dirHandle.requestPermission({ mode: 'readwrite' });
-          }
-        } catch (permErr) {}
-      }
       const handle = await this.dirHandle.getFileHandle(this.finalFilename, { create: true });
       const writable = await handle.createWritable();
       await writable.write(data);
       await writable.close();
       return true;
     } catch (err) {
-      console.warn('writeDirect to FileSystemAccess failed:', err);
+      console.warn('[Storage] writeDirect to FileSystemAccess error:', err);
       return false;
     }
   }

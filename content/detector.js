@@ -1235,9 +1235,10 @@
       const targetOrder = message.order;
       const targetTitle = (message.title || '').replace(/^\d+[\s.\-–:]+/, '').trim().toLowerCase();
 
-      // Quick filter: Only skip when the item title clearly and unambiguously indicates an interactive quiz, practice questions, or graded assignment
+      // Only treat as non-video if there is NO video element, iframe player, or video container on the page
       const isNonVideoTitle = /\b(practice\s*q(?:s|uestions?)?|module\s*quiz|chapter\s*quiz|mcq\s*quiz|graded\s*assignment|cheat\s*sheet|reading\s*material|problem\s*set)\b/i.test(message.title || '');
-      if (isNonVideoTitle) {
+      const hasAnyVideoOnPage = !!document.querySelector('video, iframe[src*="vimeo"], iframe[src*="youtube"], iframe[src*="wistia"], [class*="player" i]');
+      if (isNonVideoTitle && !hasAnyVideoOnPage) {
         sendResponse({ success: false, isNonVideo: true, reason: 'Non-video curriculum item (Quiz / Practice / Reading)' });
         return true;
       }
@@ -1259,7 +1260,7 @@
         const curriculumContainer = document.querySelector(
           'aside, [class*="sidebar" i], [class*="curriculum" i], [class*="playlist" i], [class*="lessons" i], [class*="lecture" i], [class*="drawer" i]'
         ) || document.body;
-        const collapsed = curriculumContainer.querySelectorAll('details:not([open]), [class*="accordion" i][aria-expanded="false"], [class*="module" i][aria-expanded="false"], [class*="chapter" i][aria-expanded="false"], [class*="section" i][aria-expanded="false"]');
+        const collapsed = curriculumContainer.querySelectorAll('details:not([open]), [class*="accordion" i][aria-expanded="false"], [class*="module" i][aria-expanded="false"], [class*="chapter" i][aria-expanded="false"], [class*="section" i][aria-expanded="false"], button[class*="section" i][aria-expanded="false"], button[class*="panel" i][aria-expanded="false"], [data-purpose*="section-panel" i][aria-expanded="false"]');
         collapsed.forEach(c => {
           if (c.tagName === 'DETAILS') c.open = true;
           else clickElementThoroughly(c);
@@ -1267,7 +1268,18 @@
       } catch (e) {}
 
       // Find the specific leaf row or anchor
-      const targetRow = findBestRowForOrder(targetOrder, targetTitle, message.pageUrl);
+      let targetRow = findBestRowForOrder(targetOrder, targetTitle, message.pageUrl);
+
+      // If not found immediately, scroll the curriculum container down to mount virtualized DOM elements
+      if (!targetRow) {
+        try {
+          const scrollable = document.querySelector('[class*="curriculum" i], [class*="sidebar" i], [class*="playlist" i], [class*="lessons" i], aside');
+          if (scrollable) {
+            scrollable.scrollBy(0, 500);
+            targetRow = findBestRowForOrder(targetOrder, targetTitle, message.pageUrl);
+          }
+        } catch (e) {}
+      }
 
       if (targetRow) {
         // Find parent container row if targetRow was an inner text element
@@ -1299,7 +1311,7 @@
         window.__cv_active_play_interval = setInterval(() => {
           playIntervalCount++;
           triggerAllPlayersPlay();
-          if (playIntervalCount >= 85) { // ~30.0 seconds (30-second active window)
+          if (playIntervalCount >= 28) { // ~9.8 seconds (10-second active window)
             clearInterval(window.__cv_active_play_interval);
             window.__cv_active_play_interval = null;
           }

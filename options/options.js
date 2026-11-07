@@ -154,5 +154,36 @@ document.addEventListener('DOMContentLoaded', () => {
       }, 3000);
     });
   });
+
+  // Direct disk commit listener in options page (writes directly to D: when options is open)
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === 'COMMIT_FILE_FROM_BLOB_URL') {
+      (async () => {
+        try {
+          const handle = await getDirectoryHandle('default');
+          if (!handle) {
+            sendResponse({ success: false, error: 'No directory handle in options' });
+            return;
+          }
+          const fileHandle = await handle.getFileHandle(message.filename, { create: true });
+          const writable = await fileHandle.createWritable();
+          const resp = await fetch(message.blobUrl);
+          if (resp.body && typeof resp.body.pipeTo === 'function') {
+            await resp.body.pipeTo(writable);
+          } else {
+            const buf = await resp.arrayBuffer();
+            await writable.write(buf);
+            await writable.close();
+          }
+          console.log(`[Options] Direct disk commit successful for ${message.filename}`);
+          sendResponse({ success: true, folderName: handle.name });
+        } catch (err) {
+          console.warn('[Options] Direct disk commit failed:', err);
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+  });
 });
 
