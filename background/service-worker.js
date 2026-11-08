@@ -179,6 +179,9 @@ function registerMediaUrl(url, tabId, initiator, headers = null) {
                   return name === 'content-type' && (val.includes('mpegurl') || val.includes('apple'));
                 }));
 
+  // Detect whether this manifest is a master playlist
+  const isMaster = isHls && (lower.includes('master') || lower.includes('playlist') || lower.includes('index') || !/\b\d{3,4}p\b/.test(lower));
+
   // 2. Detect DASH Manifest (MUST be an .mpd manifest)
   const isDash = lower.includes('.mpd') ||
                  (headers && headers.some(h => {

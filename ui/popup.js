@@ -218,6 +218,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             sendResponse({ success: false, error: 'No directory handle in popup' });
             return;
           }
+          if (typeof handle.queryPermission === 'function') {
+            const perm = await handle.queryPermission({ mode: 'readwrite' });
+            if (perm !== 'granted') {
+              sendResponse({ success: false, error: 'Directory permission not active in popup context' });
+              return;
+            }
+          }
           const fileHandle = await handle.getFileHandle(message.filename, { create: true });
           const writable = await fileHandle.createWritable();
           const resp = await fetch(message.blobUrl);
@@ -231,7 +238,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           console.log(`[Popup] Direct disk commit successful for ${message.filename}`);
           sendResponse({ success: true, folderName: handle.name });
         } catch (err) {
-          console.warn('[Popup] Direct disk commit failed:', err);
+          console.warn('[Popup] Direct disk commit fallback triggered:', (err && err.message) || err);
           sendResponse({ success: false, error: err.message });
         }
       })();

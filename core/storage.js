@@ -296,13 +296,17 @@ export class FileSystemWriter {
   async writeDirect(data) {
     if (!this.dirHandle) return false;
     try {
+      if (typeof this.dirHandle.queryPermission === 'function') {
+        const perm = await this.dirHandle.queryPermission({ mode: 'readwrite' });
+        if (perm !== 'granted') return false;
+      }
       const handle = await this.dirHandle.getFileHandle(this.finalFilename, { create: true });
       const writable = await handle.createWritable();
       await writable.write(data);
       await writable.close();
       return true;
     } catch (err) {
-      console.warn('[Storage] writeDirect to FileSystemAccess error:', err);
+      console.warn('[Storage] writeDirect to FileSystemAccess fallback triggered:', (err && err.message) || err);
       return false;
     }
   }

@@ -14,13 +14,16 @@
  * @returns {Uint8Array}
  */
 export function createBox(type, ...payloadChunks) {
+  const chunks = (payloadChunks.length === 1 && Array.isArray(payloadChunks[0]))
+    ? payloadChunks[0]
+    : payloadChunks;
   let payloadLen = 0;
-  for (const chunk of payloadChunks) {
+  for (const chunk of chunks) {
     payloadLen += chunk.byteLength;
   }
   const size = 8 + payloadLen;
   const box = new Uint8Array(size);
-  const view = new DataView(box.buffer);
+  const view = new DataView(box.buffer, box.byteOffset, box.byteLength);
 
   view.setUint32(0, size, false);
   box[4] = type.charCodeAt(0);
@@ -29,7 +32,7 @@ export function createBox(type, ...payloadChunks) {
   box[7] = type.charCodeAt(3);
 
   let offset = 8;
-  for (const chunk of payloadChunks) {
+  for (const chunk of chunks) {
     box.set(chunk, offset);
     offset += chunk.byteLength;
   }
@@ -337,7 +340,7 @@ function buildMP4FromSamples({
     }
   }
 
-  const mdatBox = createBox('mdat', ...mdatChunks);
+  const mdatBox = createBox('mdat', mdatChunks);
 
   // 3. Build stbl tables for video
   const numVideoSamples = videoFrames.length;
@@ -510,14 +513,21 @@ function buildMP4FromSamples({
   const finalResult = new Uint8Array(ftypBox.byteLength + moovBox.byteLength + mdatBox.byteLength);
 
   const moovView = new DataView(moovBox.buffer, moovBox.byteOffset, moovBox.byteLength);
-  for (let b = 0; b < moovBox.byteLength - 8; b++) {
+  for (let b = 4; b <= moovBox.byteLength - 16; b++) {
     if (moovBox[b] === 0x73 && moovBox[b + 1] === 0x74 && moovBox[b + 2] === 0x63 && moovBox[b + 3] === 0x6F) {
-      const entryCount = moovView.getUint32(b + 8, false);
-      for (let i = 0; i < entryCount; i++) {
-        const fileOffset = mdatHeaderOffset + videoOffsets[i];
-        moovView.setUint32(b + 12 + i * 4, fileOffset, false);
+      if (b + 12 <= moovBox.byteLength) {
+        const entryCount = moovView.getUint32(b + 8, false);
+        // Ensure this is the genuine stco table matching our sample count and bounds
+        if (entryCount === videoOffsets.length && (b + 12 + entryCount * 4 <= moovBox.byteLength)) {
+          for (let i = 0; i < entryCount; i++) {
+            if (b + 12 + i * 4 + 4 <= moovBox.byteLength) {
+              const fileOffset = mdatHeaderOffset + videoOffsets[i];
+              moovView.setUint32(b + 12 + i * 4, fileOffset, false);
+            }
+          }
+          break;
+        }
       }
-      break;
     }
   }
 
