@@ -167,7 +167,7 @@ In major course platforms, video streams are lazy-loaded only when a user select
 1. **Accordion Auto-Unroller:** Expands all collapsed modules, chapters, and sections across the DOM so every lecture row is accessible.
 2. **Sequential Row Activation:** Sends `PLAY_LECTURE_ROW` from the persistent background worker to the content script, clicking each lecture row in order.
 3. **Stream Sniffing Pipeline:** The high-speed background sniffer intercepts the newly initiated `.m3u8` or direct video stream via Chrome's native request hooks.
-4. **Resilient 10-Second Sniffer Polling:** Polls up to 25 attempts (400 ms interval) to accommodate heavy web players (Video.js, Bitmovin, Plyr, React custom players) without skipping items.
+4. **Resilient 8-Second Sniffer Polling:** Polls up to 20 attempts (400 ms interval) to accommodate heavy web players (Video.js, Bitmovin, Plyr, React custom players) without skipping items.
 
 ### 2. Frozen Sequential Naming Preserves Playlist Order
 Every downloaded video is named using strict frozen playlist numbering:

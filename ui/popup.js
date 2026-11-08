@@ -945,7 +945,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           } else {
             // Once activated, poll for stream sniffer and begin download
             let attempts = 0;
-            const maxAttempts = 25;
+            const maxAttempts = 20;
             const checkInterval = setInterval(() => {
               attempts++;
               document.getElementById('active-dl-bytes').textContent = `Activating player (${attempts}/${maxAttempts})...`;
@@ -1114,7 +1114,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         activeDlCard.style.display = 'flex';
         activeDlCard.style.borderColor = '#2563eb';
         document.getElementById('active-dl-title').textContent = info.currentTitle;
-        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (10s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
+        document.getElementById('active-dl-speed').textContent = info.status === 'capturing' ? 'Capturing (8s wait)...' : (info.status === 'skipped_non_video' ? 'Quiz / Text (Skipped)' : 'Queued (Done)');
         const pct = total ? Math.round((scanned / total) * 100) : 0;
         document.getElementById('active-dl-bar').style.width = `${Math.max(5, pct)}%`;
         document.getElementById('active-dl-bar').style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';

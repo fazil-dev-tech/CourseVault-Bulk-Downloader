@@ -863,7 +863,7 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       lastCapturedMediaMap.delete(tabId); // Fresh state for this lesson capture
       const startCaptureTimestamp = Date.now();
       const videoClickTimestamp = Date.now();
-      const CLICK_SETTLE_DELAY_MS = 10000; // Guaranteed 10 seconds delay after video is clicked auto
+      const CLICK_SETTLE_DELAY_MS = 8000; // Guaranteed 8 seconds delay after video is clicked auto
 
       // Trigger via isolated world message
       const playRes = await new Promise((resolve) => {
@@ -917,8 +917,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
       }
 
       let attempts = 0;
-      // 10-second waiting window per video (25 attempts * 400ms = 10.0s)
-      const maxAttempts = 25;
+      // 8-second waiting window per video (20 attempts * 400ms = 8.0s)
+      const maxAttempts = 20;
 
       while (!capturedStream && attempts < maxAttempts && isBulkBatchActive) {
         attempts++;
@@ -934,8 +934,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
           }
         }
 
-        // Fallback: If after ~2.8s in-page clicking hasn't triggered a stream, navigate tab directly to lesson URL
-        if (attempts === 7 && !capturedStream && targetItem.pageUrl && targetItem.pageUrl.startsWith('http')) {
+        // Fallback: If after ~2.4s in-page clicking hasn't triggered a stream, navigate tab directly to lesson URL
+        if (attempts === 6 && !capturedStream && targetItem.pageUrl && targetItem.pageUrl.startsWith('http')) {
           try {
             const tabInfo = await chrome.tabs.get(tabId);
             if (tabInfo && tabInfo.url !== targetItem.pageUrl && !targetItem.pageUrl.includes('#')) {
@@ -959,8 +959,8 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
           break;
         }
 
-        // Fallback: If after ~7.2s no new stream was recognized, use latest active media on tab
-        if (attempts >= 18 && !capturedStream) {
+        // Fallback: If after ~5.6s no new stream was recognized, use latest active media on tab
+        if (attempts >= 14 && !capturedStream) {
           const fallbackMedia = tabMediaMap.get(tabId) || [];
           if (fallbackMedia.length > 0 && fallbackMedia[fallbackMedia.length - 1]?.url) {
             capturedStream = fallbackMedia[fallbackMedia.length - 1];
@@ -993,15 +993,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
         isQueueRunning = true;
         processQueue();
       } else {
-        // Capture timed out after 10 seconds - mark in cheat sheet so it is never lost
-        console.warn(`[ServiceWorker] Stream capture timed out (10s window) for lesson "${targetItem.title}"`);
+        // Capture timed out after 8 seconds - mark in cheat sheet so it is never lost
+        console.warn(`[ServiceWorker] Stream capture timed out (8s window) for lesson "${targetItem.title}"`);
         currentBulkBatchInfo.failedCapture = (currentBulkBatchInfo.failedCapture || 0) + 1;
         entry.status = 'timeout';
         bulkCheatSheet.timeoutCount = bulkCheatSheet.items.filter(it => it.status === 'timeout').length;
         await saveCheatSheet();
       }
 
-      // Explicit 10 seconds delay after video is clicked auto
+      // Explicit 8 seconds delay after video is clicked auto
       // Allows the player to fully buffer, stabilize, and prevents rate-limiting / race conditions
       const elapsedSinceClick = Date.now() - videoClickTimestamp;
       if (elapsedSinceClick < CLICK_SETTLE_DELAY_MS && isBulkBatchActive) {

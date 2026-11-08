@@ -1311,7 +1311,7 @@
         window.__cv_active_play_interval = setInterval(() => {
           playIntervalCount++;
           triggerAllPlayersPlay();
-          if (playIntervalCount >= 28) { // ~9.8 seconds (10-second active window)
+          if (playIntervalCount >= 23) { // ~8.0 seconds (8-second active window)
             clearInterval(window.__cv_active_play_interval);
             window.__cv_active_play_interval = null;
           }

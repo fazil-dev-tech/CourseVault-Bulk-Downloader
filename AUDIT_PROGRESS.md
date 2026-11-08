@@ -298,8 +298,8 @@ Prior to this audit, users selecting custom folders on alternate drives (such as
    - If downloads are in flight, the UI asks for user confirmation (`confirm(...)`) rather than disabling the button.
    - Implemented `setCustomTargetFolder(customPath)` and `getCustomTargetFolder()` in `core/storage.js` with sanitized drive letter routing.
 
-3. **10-Second Video Trigger Settling Guarantee**:
-   - Tuned settling delay (`CLICK_SETTLE_DELAY_MS = 10000;` / 10 seconds) across `service-worker.js`, `detector.js`, `popup.js`, and test suites.
+3. **8-Second Video Trigger Settling Guarantee**:
+   - Tuned settling delay (`CLICK_SETTLE_DELAY_MS = 8000;` / 8 seconds) across `service-worker.js`, `detector.js`, `popup.js`, and test suites.
 
 ---
 
@@ -308,16 +308,16 @@ Prior to this audit, users selecting custom folders on alternate drives (such as
 ### Key Enhancements Implemented & Verified
 1. **Zero-Skip Media Guarantee**:
    - Removed aggressive regex skipping on lesson titles containing "quiz", "practice", or "assignment". If a page or row has an embedded video player or media source, CourseVault plays and downloads it.
-   - Added Native Browser Tab Navigation Fallback: When in-page synthetic clicks cannot navigate due to Chrome's untrusted event policy, `chrome.tabs.update(tabId, { url: targetItem.pageUrl })` executes at 2.8s, guaranteeing the player loads.
-   - Added Stream Re-Use Safety Net: If a platform reuses a master stream URL for subsequent lessons, the active media stream is captured at 7.2s instead of timing out.
+   - Added Native Browser Tab Navigation Fallback: When in-page synthetic clicks cannot navigate due to Chrome's untrusted event policy, `chrome.tabs.update(tabId, { url: targetItem.pageUrl })` executes at 2.4s, guaranteeing the player loads.
+   - Added Stream Re-Use Safety Net: If a platform reuses a master stream URL for subsequent lessons, the active media stream is captured at 5.6s instead of timing out.
    - Curriculum Auto-Scroll: Automatically scrolls down 500px in the syllabus sidebar if an unplayed video is virtualized and not yet rendered in the DOM.
 
-2. **10-Second High-Efficiency Capture Window**:
-   - Reduced video settle delay from 30s to exactly **10 seconds** (`CLICK_SETTLE_DELAY_MS = 10000;`).
-   - Capped max sniffer attempts to 25 cycles ($25 \times 400\text{ms} = 10.0\text{s}$).
-   - In-page active play trigger loop tuned to 28 cycles ($28 \times 350\text{ms} \approx 10.0\text{s}$).
-   - Live speed/status banner updated to `Capturing (10s wait)...`.
-   - Batch speed increased by ~3x (100 lessons capture in ~16 minutes vs 50 minutes).
+2. **8-Second High-Efficiency Capture Window**:
+   - Reduced video settle delay to exactly **8 seconds** (`CLICK_SETTLE_DELAY_MS = 8000;`).
+   - Capped max sniffer attempts to 20 cycles ($20 \times 400\text{ms} = 8.0\text{s}$).
+   - In-page active play trigger loop tuned to 23 cycles ($23 \times 350\text{ms} \approx 8.05\text{s}$).
+   - Live speed/status banner updated to `Capturing (8s wait)...`.
+   - Batch speed increased by ~3.75x (100 lessons capture in ~13.3 minutes vs 50 minutes).
 
 3. **Physical Storage Expansion (Host System)**:
    - Partition 4 (Recovery) and Partition 5 (empty D: drive) were merged into Windows (C:) drive via DiskPart.
@@ -332,6 +332,6 @@ The entire CourseVault Bulk Downloader codebase has undergone complete file-by-f
 
 - **Storage Guarantee**: Verified multi-tier commit hierarchy ensures files stream directly to the user's selected folder on C: or external SSD via File System Access API without silent redirection.
 - **Security Posture**: Strict Manifest V3 CSP (`script-src 'self'`), zero unsafe `eval` or dynamic code execution, full HTML entity escaping on all dynamic DOM injections, passive non-blocking DRM compliance.
-- **Reliability**: 10-second automated unplayed video play trigger settling delay, resilient against network drops, token expiration, single-page application hydration delays, and memory exhaustion.
+- **Reliability**: 8-second automated unplayed video play trigger settling delay, resilient against network drops, token expiration, single-page application hydration delays, and memory exhaustion.
 - **Portability**: 100% vanilla ES2022+ modules, zero external npm runtime dependencies, packaged and verified.
 - **Verdict**: **100% PRODUCTION READY (v1.1.0)**.
