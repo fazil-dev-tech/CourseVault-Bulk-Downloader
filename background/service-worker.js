@@ -961,6 +961,15 @@ async function runBackgroundBulkBatch(tabId, origin, items, quality = 'best') {
           capturedStream = newStream;
           break;
         }
+
+        // Fallback: If after ~5.6s no new stream was recognized, use latest active media on tab
+        if (attempts >= 14 && !capturedStream) {
+          const fallbackMedia = tabMediaMap.get(tabId) || [];
+          if (fallbackMedia.length > 0 && fallbackMedia[fallbackMedia.length - 1]?.url) {
+            capturedStream = fallbackMedia[fallbackMedia.length - 1];
+            break;
+          }
+        }
       }
 
       // Stop continuous play trigger in tab to conserve CPU and bandwidth
