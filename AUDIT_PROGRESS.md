@@ -309,7 +309,7 @@ Prior to this audit, users selecting custom folders on alternate drives (such as
 1. **Zero-Skip Media Guarantee**:
    - Removed aggressive regex skipping on lesson titles containing "quiz", "practice", or "assignment". If a page or row has an embedded video player or media source, CourseVault plays and downloads it.
    - Added Native Browser Tab Navigation Fallback: When in-page synthetic clicks cannot navigate due to Chrome's untrusted event policy, `chrome.tabs.update(tabId, { url: targetItem.pageUrl })` executes at 2.4s, guaranteeing the player loads.
-   - Added Stream Re-Use Safety Net: If a platform reuses a master stream URL for subsequent lessons, the active media stream is captured at 5.6s instead of timing out.
+   - Removed Unsafe Stream Re-Use Fallback: Enforced 100% unique video capture. Lessons must genuinely emit their own active stream rather than falling back to previous tab media, preventing duplicate downloads on non-video or slow lessons.
    - Curriculum Auto-Scroll: Automatically scrolls down 500px in the syllabus sidebar if an unplayed video is virtualized and not yet rendered in the DOM.
 
 2. **8-Second High-Efficiency Capture Window**:
