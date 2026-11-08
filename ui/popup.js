@@ -87,6 +87,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         folderStatusText.style.color = '#38bdf8';
         folderStatusText.title = `Target destination path: ${display}`;
         return;
+
+
       }
     } catch (e) { }
 
@@ -146,7 +148,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const proceed = confirm('Downloads are currently in progress. Changing the destination folder will apply to upcoming downloads. Continue?');
         if (!proceed) return;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     try {
       const handle = await pickTargetDirectory(true);
@@ -178,7 +180,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const proceed = confirm('Downloads are currently in progress. Changing the destination path will apply to upcoming downloads. Continue?');
         if (!proceed) return;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     // First attempt to open folder picker to bind physical disk handle
     try {
@@ -443,7 +445,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           items: domItems,
           courseTitle: res.pageTitle || document.title,
           origin: currentTabUrl ? new URL(currentTabUrl).origin : ''
-        }, () => {});
+        }, () => { });
       }
     }
 
