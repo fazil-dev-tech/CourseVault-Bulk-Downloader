@@ -1,13 +1,15 @@
 :root {
-  --bg-dark: #0b1120;
-  --bg-surface: #1e293b;
-  --bg-elevated: #334155;
+  --bg-dark: #070d1a;
+  --bg-surface: rgba(15, 23, 42, 0.62);
+  --bg-elevated: rgba(30, 41, 59, 0.68);
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
   --primary: #3b82f6;
   --primary-hover: #2563eb;
-  --border: #334155;
-  --radius: 8px;
+  --border: rgba(148, 163, 184, 0.22);
+  --glass-specular: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 16px 36px -12px rgba(2, 6, 23, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --radius: 12px;
 }
 
 * {
@@ -18,11 +20,16 @@
 
 body {
   background-color: var(--bg-dark);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% 0%, rgba(59, 130, 246, 0.18) 0%, transparent 60%),
+    radial-gradient(ellipse 70% 50% at 85% 95%, rgba(139, 92, 246, 0.14) 0%, transparent 60%);
+  background-attachment: fixed;
   color: var(--text-main);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
   line-height: 1.5;
   padding: 24px;
+  min-height: 100vh;
 }
 
 .options-container {
@@ -75,12 +82,20 @@ body {
 
 .settings-card {
   background: var(--bg-surface);
+  backdrop-filter: blur(20px) saturate(1.5);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  box-shadow: var(--glass-shadow);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.settings-card:hover {
+  border-color: rgba(96, 165, 250, 0.36);
 }
 
 .settings-card h2 {
@@ -159,11 +174,14 @@ body {
 }
 
 .btn-primary {
-  background: var(--primary);
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
   color: white;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .btn-primary:hover {
-  background: var(--primary-hover);
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.48);
 }
 

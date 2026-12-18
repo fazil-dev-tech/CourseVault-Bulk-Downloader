@@ -1,5 +1,9 @@
 <div align="center">
 
+<img src="docs/assets/hero-banner.svg" alt="CourseVault Bulk Downloader — Enterprise Chrome Extension (MV3)" width="100%" />
+
+<br />
+
 # ⚡ CourseVault Bulk Downloader
 
 **Enterprise-Grade Chrome Extension (Manifest V3) for High-Speed Bulk Video & Playlist Backups**
